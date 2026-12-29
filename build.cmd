@@ -21,5 +21,8 @@ rem The same program without administrator rights, for dragging files. See docs\
 if /i not "%~1"=="test" exit /b 0
 echo Testing...
 "%CSC%" %OPT% /target:exe /main:DeskFlip.U /out:out\Tests.exe src\*.cs tests\Tests.cs || exit /b 1
-out\Tests.exe
+"%CSC%" %OPT% /target:exe /main:DeskFlip.DragTest /out:out\DragTest.exe src\*.cs tests\DragTest.cs || exit /b 1
+out\Tests.exe || exit /b 1
+rem This one moves the mouse for a few seconds.
+out\DragTest.exe out\DeskFlipHand.exe
 exit /b %ERRORLEVEL%
