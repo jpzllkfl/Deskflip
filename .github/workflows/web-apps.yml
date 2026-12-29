@@ -1,0 +1,17 @@
+name: Web-based programs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/Share.cs', 'tests/webapp/**', 'tests/webapp.ps1', 'tests/WebTest.cs']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recognise a title bar drawn by a web page
+        shell: pwsh
+        run: ./tests/webapp.ps1

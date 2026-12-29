@@ -16,7 +16,7 @@
 - **Shares one keyboard and mouse.** Push the pointer across the gap between two monitors and you're on the other PC.
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
 - **Moves files between PCs.** Drag them across and drop them on a folder, or on a PC in the dock.
-- **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another.
+- **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.
 - **Reaches PCs anywhere with [Tailscale](https://tailscale.com).** Your PCs on the same Tailscale account find each other, with no pairing code and no setup.
 - **Updates itself.** One click updates every connected PC.

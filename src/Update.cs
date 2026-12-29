@@ -19,7 +19,7 @@ namespace DeskFlip
 {
     class Updater
     {
-        public const string Version = "4.1.0", Repo = "jpzllkfl/Deskflip";
+        public const string Version = "4.1.1", Repo = "jpzllkfl/Deskflip";
 #if UPDATETEST
         const string Api = "http://127.0.0.1:47899/releases";      // tests/smoke.ps1 stands in for GitHub
 #else

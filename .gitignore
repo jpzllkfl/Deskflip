@@ -3,3 +3,6 @@ out/
 *.zip
 *.log
 *.ini
+webout/
+bin/
+obj/

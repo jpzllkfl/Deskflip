@@ -327,7 +327,19 @@ namespace DeskFlip
 
         // ---- input
 
-        void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); From.Send(p); }
+        void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); lock (held) if (holding && m != Msg.WinAck) { held.Enqueue(p); return; } From.Send(p); }
+
+        // Pasting something that's still on its way: the keys wait for it, in order, for a few seconds at most.
+        readonly Queue<Packet> held = new Queue<Packet>(); bool holding;
+        void Hold()
+        {
+            lock (held) { if (holding || eng.Clip == null || !eng.Clip.Busy(From)) return; holding = true; }
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                for (int i = 0; i < 400 && !finishing && eng.Clip.Busy(From); i++) System.Threading.Thread.Sleep(12);
+                lock (held) { while (held.Count > 0) From.Send(held.Dequeue()); holding = false; }
+            });
+        }
         public void GoHome(bool grab, int gx, int gy, Put put) { Send(Msg.WinHome, delegate(BinaryWriter w) { w.Write(grab); w.Write(gx); w.Write(gy); put.Write(w); }); }
 
         // Menus and dialogs count from the window they belong to, which holds still while they're dragged.
@@ -349,7 +361,10 @@ namespace DeskFlip
             if (code == PortalHost.MovesItself)
             {
                 if (buttons == 0 || !Native.LeftIsDown && !Injector.LeftDown) return;
-                buttons = 0; waitingUp = false; Press(2, false); return;
+                buttons = 0; waitingUp = false;
+                // It took a moment to find out. Catch up with the pointer first, so it's still holding the same spot.
+                Native.POINT n; Native.GetCursorPos(out n); if (!Native.IsZoomed(Hwnd)) Native.SetWindowPos(Hwnd, IntPtr.Zero, Left + n.X - pressedAt.X, Top + n.Y - pressedAt.Y, 0, 0, 0x15);
+                Press(2, false); return;
             }
             hit = code; hitAt = new Point(x, y);
             if (!waiting) return;
@@ -357,9 +372,10 @@ namespace DeskFlip
             if (waitingUp) { waitingUp = false; Release(); }
         }
 
+        Point pressedAt;
         void LeftDown(bool dbl)
         {
-            Activate(); waitingUp = false;
+            Activate(); waitingUp = false; { Native.POINT n; Native.GetCursorPos(out n); pressedAt = new Point(n.X, n.Y); }
             Point p = Spot();
             if (Popup || Screen_) { Btn(2, 0, true); return; }
             // Ctrl+Alt and drag moves any window, from anywhere in it.
@@ -447,6 +463,7 @@ namespace DeskFlip
         void Key(uint vk, uint sc, bool ext, bool up)
         {
             if (Array.IndexOf(modKeys, (int)vk) >= 0) { if (up) modsThere.Remove((int)vk); else modsThere.Add((int)vk); }
+            if (!up && (vk == 0x56 && (Native.GetKeyState(0x11) & 0x8000) != 0 || vk == 0x2D && (Native.GetKeyState(0x10) & 0x8000) != 0)) Hold();
             bool locks = matchLocks && !up && !Injector.IsLock(vk); if (locks) matchLocks = false;
             Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); if (locks) w.Write(Injector.MyLocks()); });
         }

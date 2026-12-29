@@ -797,6 +797,7 @@ namespace DeskFlip
         {
             if (Portals != null) Portals.PeerGone(p);
             if (Desk != null) Desk.PeerGone(p);
+            if (Clip != null) Clip.Forget(p.Name);
             if ((p.State & PcState.Asleep) != 0) asleep[p.Name] = true;
             if (controller == p) { controller = null; Injector.ReleaseAll(); }
             if (RemoteTarget == p)
@@ -828,6 +829,7 @@ namespace DeskFlip
                     // Counts as someone using this PC, for as long as the desk is in use. It never unlocks anything.
                     if (!Cfg.KeepAwake) return;
                     Native.SetThreadExecutionState(3); if ((mine & PcState.Dark) != 0) Injector.Nudge(); return;
+                case Msg.ClipGot: { string c = r.ReadString(); bool ok = r.ReadBoolean(); if (Clip != null) Clip.Got(p, c, ok); return; }
                 case Msg.Sas: if (Cfg.ShareInput && (IsNear(p) || Cfg.ShareWindows)) { knocked = Environment.TickCount; Secure.CtrlAltDel(); } return;
                 case Msg.Scene: Post(delegate { OnScene(r); }); return;
                 case Msg.Focus:
@@ -894,6 +896,8 @@ namespace DeskFlip
                 Packet p = new Packet(Msg.Cross); p.W.Write(pc); p.W.Write(slot); p.W.Write(rx); p.W.Write(ry); h.Send(p);
             });
         }
+        // Sharing a desk or a window with this PC at the moment.
+        public bool InUse(Peer p) { return IsNear(p) && layout.Shows(p.Name) || Portals != null && Portals.Uses(p.Name) || Windows != null && Windows.Lends(p.Name); }
         public void SendClipboardTo(string pc) { if (Clip != null) Clip.SendTo(pc); }
 
         void OnBulk(Peer p, Msg t, BinaryReader r)

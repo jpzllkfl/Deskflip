@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.1.1
+
+- Teams and other web-based programs move as soon as you drag their title bar. Before, they could take half a second to let go.
+- What you copy goes to the PCs you're using right away, instead of when you click into them. Pasting waits if it's still on its way, and a copy that doesn't arrive is sent again.
+- Something copied on one PC now reaches all the others, not just the first one you go to.
+
 ## 4.1.0
 
 - **When a PC sleeps, drops off or its screen goes dark, its monitor comes back to a PC you can use**, and so does the mouse. When it returns within a minute or two, its screen goes back too.

@@ -122,11 +122,12 @@ namespace DeskFlip
 
         class HotWindow : Form
         {
-            public Action<int> Pressed; public Action<bool> Sleep, Dark;
+            public Action<int> Pressed; public Action Copied; public Action<bool> Sleep, Dark;
             [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int flags);
             static Guid display = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
             public void WatchPower() { try { RegisterPowerSettingNotification(Handle, ref display, 0); } catch { } }
             protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && Pressed != null) Pressed((int)m.WParam);
+                if (m.Msg == 0x31D && Copied != null) Copied();
                 if (m.Msg == 0x218)
                 {
                     int w = (int)m.WParam; if (w == 4 && Sleep != null) Sleep(true); else if (w == 0x12 && Sleep != null) Sleep(false);
@@ -155,6 +156,7 @@ namespace DeskFlip
 
             if (cfg.Wires.Count == 0) Log.Write("Learn: " + eng.LearnInputsNow());
             eng.Start();
+            win.Copied = eng.Clip.OnCopied; eng.Clip.Listen();
             win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };
             win.Dark = delegate(bool d) { eng.Set(PcState.Dark, d); }; win.WatchPower();
             SystemEvents.SessionSwitch += delegate(object s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionLock) eng.Set(PcState.Locked, true); else if (e.Reason == SessionSwitchReason.SessionUnlock) eng.Set(PcState.Locked, false); };
