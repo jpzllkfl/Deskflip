@@ -16,6 +16,18 @@ jobs:
         run: |
           $f = 'src/Update.cs'; (Get-Content $f -Raw) -replace 'Version = "[\d.]+"', 'Version = "3.9.0"' | Set-Content $f
           cmd /c build.cmd; if ($LASTEXITCODE) { exit 1 }
+      - name: Wait until GitHub lists the release to everyone
+        shell: pwsh
+        run: |
+          # The public list lags a minute or so behind a new release. Ask the way the app does: without signing in.
+          $v = [regex]::Match((git show HEAD:src/Update.cs | Out-String), 'Version = "([\d.]+)"').Groups[1].Value
+          foreach ($i in 1..20) {
+            try { $r = Invoke-RestMethod "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=30" } catch { "$_"; $r = @() }
+            $a = $r | Where-Object tag_name -eq "v$v" | ForEach-Object assets | Where-Object { $_.name -eq 'DeskFlip.zip' -and $_.digest }
+            if ($a) { "v$v is listed"; Start-Sleep 60; exit 0 }
+            "Not listed yet"; Start-Sleep 20
+          }
+          throw "v$v never appeared in the public list"
       - name: Let it update itself
         shell: pwsh
         run: ./tests/smoke.ps1 -Update
