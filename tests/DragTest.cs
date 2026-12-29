@@ -16,7 +16,7 @@ namespace DeskFlip
         [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
         [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
         static readonly ManualResetEvent caught = new ManualResetEvent(false), up = new ManualResetEvent(false), done = new ManualResetEvent(false);
-        static string got = "", dropped = ""; static bool landed, started, ended;
+        static string got = "", dropped = ""; static volatile bool landed, started, ended;
         static BinaryWriter to; static Form form; static int bad;
         static void T(string n, bool ok) { Console.WriteLine((ok ? "ok   " : "FAIL ") + n); if (!ok) bad++; }
         static void Move(int x, int y) { SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); mouse_event(1, -1, 0, 0, UIntPtr.Zero); Thread.Sleep(40); }
@@ -58,11 +58,11 @@ namespace DeskFlip
         static void Run(string file)
         {
             Thread.Sleep(800);
-            Move(200, 250); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); Move(230, 250); Move(380, 250); T("a drag started", started);
+            Move(200, 250); mouse_event(2, 0, 0, 0, UIntPtr.Zero); for (int i = 0; i < 100 && !started; i++) Thread.Sleep(30); Thread.Sleep(200); Move(230, 250); Move(380, 250); T("a drag started", started);
             Say(Hand.Catch, 1, delegate(BinaryWriter w) { w.Write(381); w.Write(250); });
             for (int i = 0; i < 12 && !caught.WaitOne(30); i++) Injector.Nudge();
             caught.WaitOne(1500); T("the helper took its files", got == file);
-            Injector.Escape(); Thread.Sleep(30); Injector.ForceLeftUp(); Thread.Sleep(300); T("the drag here ended", ended);
+            Injector.Escape(); Thread.Sleep(30); Injector.ForceLeftUp(); for (int i = 0; i < 100 && !ended; i++) Thread.Sleep(30); T("the drag here ended", ended);
 
             Move(400, 250); Say(Hand.Throw, 2, delegate(BinaryWriter w) { w.Write(400); w.Write(250); w.Write(1); w.Write(file); });
             T("the helper is ready to drop", up.WaitOne(2000)); Move(440, 260); Thread.Sleep(60); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(100); Injector.Nudge();
