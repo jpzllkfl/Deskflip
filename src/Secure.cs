@@ -55,6 +55,7 @@ namespace DeskFlip
         {
             if (a.Length == 0) return null;
             if (a[0] == "/service") { ServiceBase.Run(new Service()); return 0; }
+            if (a[0] == "/door") { Native.MakeDpiAware(); try { return Door(); } catch (Exception e) { Log.Write("Door: " + e); return 1; } }
             if (a[0] == "/desk") { Native.MakeDpiAware(); try { Helper(); } catch { } return 0; }
             return null;
         }
@@ -63,12 +64,13 @@ namespace DeskFlip
 
         class Service : ServiceBase
         {
-            volatile bool stop; Process helper; int session = -1;
+            volatile bool stop; Process helper, door; int session = -1;
             public Service() { ServiceName = Name; CanStop = true; CanShutdown = true; }
             protected override void OnStart(string[] a) { Thread t = new Thread(Loop); t.IsBackground = true; t.Start(); }
             protected override void OnStop() { stop = true; Kill(); }
             protected override void OnShutdown() { OnStop(); }
-            void Kill() { try { if (helper != null && !helper.HasExited) helper.Kill(); } catch { } helper = null; }
+            void Kill() { try { if (helper != null && !helper.HasExited) helper.Kill(); } catch { } helper = null; Shut(); }
+            void Shut() { try { if (door != null && !door.HasExited) door.Kill(); } catch { } door = null; }
             void Loop()
             {
                 bool made; EventWaitHandleSecurity es = new EventWaitHandleSecurity();
@@ -79,13 +81,16 @@ namespace DeskFlip
                         try
                         {
                             int now = unchecked((int)WTSGetActiveConsoleSessionId());
-                            if (now != -1 && (now != session || helper == null || helper.HasExited)) { Kill(); Launch(now); session = now; }
+                            if (now != -1 && (now != session || helper == null || helper.HasExited)) { Kill(); helper = Launch(now, "/desk"); session = now; }
+                            // Nobody signed in, as after a restart: answer the other PCs, so someone can.
+                            bool empty = now != -1 && NobodyIn(now) && File.Exists(StoreFile);
+                            if (empty && (door == null || door.HasExited)) door = Launch(now, "/door"); else if (!empty && door != null && door.HasExited) door = null;
                         }
                         catch (Exception e) { try { EventLog.WriteEntry(Name, e.Message, EventLogEntryType.Warning); } catch { } Thread.Sleep(5000); }
                         if (sas.WaitOne(1000) && !stop) try { SendSAS(false); } catch { }
                     }
             }
-            void Launch(int s)
+            static Process Launch(int s, string what)
             {
                 IntPtr t, d; if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out t)) throw new IOException("token");
                 bool ok = DuplicateTokenEx(t, 0x2000000, IntPtr.Zero, 2, 1, out d); Native.CloseHandle(t); if (!ok) throw new IOException("token copy");
@@ -93,11 +98,49 @@ namespace DeskFlip
                 {
                     uint id = (uint)s; if (!SetTokenInformation(d, 12, ref id, 4)) throw new IOException("session, error " + Marshal.GetLastWin32Error());
                     STARTUPINFO si = new STARTUPINFO(); si.cb = Marshal.SizeOf(typeof(STARTUPINFO)); si.desktop = "winsta0\\default"; PROCESS_INFORMATION pi;
-                    if (!CreateProcessAsUserW(d, Exe, new StringBuilder("\"" + Exe + "\" /desk"), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, Path.GetDirectoryName(Exe), ref si, out pi)) throw new IOException("helper, error " + Marshal.GetLastWin32Error());
-                    Native.CloseHandle(pi.process); Native.CloseHandle(pi.thread); helper = Process.GetProcessById(pi.pid);
+                    if (!CreateProcessAsUserW(d, Exe, new StringBuilder("\"" + Exe + "\" " + what), IntPtr.Zero, IntPtr.Zero, false, 0x08000000, IntPtr.Zero, Path.GetDirectoryName(Exe), ref si, out pi)) throw new IOException("helper, error " + Marshal.GetLastWin32Error());
+                    Native.CloseHandle(pi.process); Native.CloseHandle(pi.thread); return Process.GetProcessById(pi.pid);
                 }
                 finally { Native.CloseHandle(d); }
             }
+        }
+
+        // ---- before anyone has signed in
+
+        [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode)] static extern bool WTSQuerySessionInformationW(IntPtr server, int session, int what, out IntPtr buf, out int n);
+        [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr p);
+        public static bool Empty(int s) { IntPtr b; int n; if (!WTSQuerySessionInformationW(IntPtr.Zero, s, 5, out b, out n)) return false; string u = Marshal.PtrToStringUni(b); WTSFreeMemory(b); return string.IsNullOrEmpty(u); }
+#if UNLOCKTEST
+        static bool NobodyIn(int s) { return true; }      // a build machine can't be signed out, so tests/UnlockTest.cs pretends
+#else
+        static bool NobodyIn(int s) { return Empty(s); }
+#endif
+        // The settings the service needs, readable only by the system and administrators.
+        public static string StoreFile { get { return Path.Combine(Path.GetDirectoryName(Exe), "service.dat"); } }
+        public static void Keep(Config c)
+        {
+            if (!Installed || !IsAdmin || !Protected) return;
+            try
+            {
+                FileSecurity fs = new FileSecurity(); fs.SetAccessRuleProtection(true, false); foreach (WellKnownSidType w in new WellKnownSidType[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid }) fs.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(w, null), FileSystemRights.FullControl, AccessControlType.Allow));
+                byte[] b = Encoding.UTF8.GetBytes(c.Write(System.Security.Cryptography.DataProtectionScope.LocalMachine)); string t = StoreFile + ".new"; if (File.Exists(t)) File.Delete(t);
+                using (FileStream f = new FileStream(t, FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, fs)) f.Write(b, 0, b.Length);
+                if (File.Exists(StoreFile)) File.Delete(StoreFile); File.Move(t, StoreFile);
+            }
+            catch (Exception e) { Log.Write("Settings for the service: " + e.Message); }
+        }
+        // A bare DeskFlip: it takes the keyboard and mouse, and shows the sign-in screen. Nothing else is served, and nobody new gets in.
+        static int Door()
+        {
+            if (!WindowsIdentity.GetCurrent().IsSystem) return 1;
+            Config.Dir = Path.Combine(Path.GetDirectoryName(Exe), "Service"); Directory.CreateDirectory(Config.Dir);
+            Config c = Config.Load(StoreFile, System.Security.Cryptography.DataProtectionScope.LocalMachine); c.ReadOnly = true; c.KeyboardHere = false; c.ShareClipboard = c.ShareFiles = false; c.ShareWindows = c.ShareInput = true; c.TrustUntil = 0; if (c.Name == "" || c.PairingCode == "") return 1;
+            Engine e = new Engine(c, Program.MakeMonitors()); e.Gate = Injector.LockOnly = true; e.Windows = new WindowShare(e); e.Portals = new PortalHost(e, delegate { });
+            Changed += delegate { e.Set(PcState.CanUnlock, Ready); e.Set(PcState.Guarded, On); e.Set(PcState.Locked, On); }; Start(); e.Start(); Log.Write("Waiting for someone to sign in, as " + c.Name);
+            int me = Process.GetCurrentProcess().SessionId;
+            while (NobodyIn(me)) Thread.Sleep(250);
+            // The app takes over in a few seconds. Say so, so nobody takes the monitor away meanwhile.
+            Log.Write("Someone signed in"); e.Set(PcState.SigningIn, true); Thread.Sleep(250); e.Net.Stop(); return 0;
         }
 
         // ---- the helper
@@ -259,6 +302,7 @@ namespace DeskFlip
 
         // ---- turning it on and off
 
+        static bool Protected { get { return Exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\", StringComparison.OrdinalIgnoreCase); } }
         const string PolicyKey = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", Policy = "SoftwareSASGeneration", Own = "SOFTWARE\\DeskFlip";
         static bool IsAdmin { get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } }
         static int seen; static bool have;
@@ -272,21 +316,22 @@ namespace DeskFlip
         }
         static int Sc(string args) { ProcessStartInfo i = new ProcessStartInfo("sc.exe", args); i.UseShellExecute = false; i.CreateNoWindow = true; using (Process p = Process.Start(i)) { p.WaitForExit(15000); return p.HasExited ? p.ExitCode : -1; } }
 
+        public static Config Current;
         // Returns what went wrong, or "".
         public static string Enable()
         {
             if (!IsAdmin) return "This needs an administrator account.";
             // A system service must never run a file that ordinary programs could replace.
-            if (!Exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\", StringComparison.OrdinalIgnoreCase)) return "Install DeskFlip with Install.cmd first.";
+            if (!Protected) return "Install DeskFlip with Install.cmd first.";
             int c = Sc("create " + Name + " binPath= \"\\\"" + Exe + "\\\" /service\" start= auto DisplayName= \"DeskFlip Unlock\""); if (c != 0 && c != 1073) return "Windows wouldn't add the service, error " + c + ".";
-            Sc("description " + Name + " \"Lets your other DeskFlip PCs type on this PC's lock screen and administrator prompts.\"");
+            Sc("description " + Name + " \"Lets your other DeskFlip PCs type on this PC's lock screen, sign-in screen and administrator prompts.\"");
             // Windows ignores Ctrl+Alt+Del from software unless this allows services to send it. A setting someone made on purpose is left alone.
             using (RegistryKey k = Registry.LocalMachine.CreateSubKey(PolicyKey)) if (k.GetValue(Policy) == null) { k.SetValue(Policy, 1, RegistryValueKind.DWord); using (RegistryKey o = Registry.LocalMachine.CreateSubKey(Own)) o.SetValue("SetSas", 1); }
-            c = Sc("start " + Name); seen = 0; Log.Write("Unlocking from other PCs is on"); return c == 0 || c == 1056 ? "" : "The service didn't start, error " + c + ".";
+            seen = 0; if (Config.Saved != null && Current != null) Keep(Current); c = Sc("start " + Name); Log.Write("Unlocking from other PCs is on"); return c == 0 || c == 1056 ? "" : "The service didn't start, error " + c + ".";
         }
         public static void Disable()
         {
-            Sc("stop " + Name); Thread.Sleep(800); Sc("delete " + Name); seen = 0;
+            Sc("stop " + Name); Thread.Sleep(800); Sc("delete " + Name); seen = 0; try { File.Delete(StoreFile); string sd = Path.Combine(Path.GetDirectoryName(Exe), "Service"); if (Directory.Exists(sd)) Directory.Delete(sd, true); } catch { }
             try { using (RegistryKey o = Registry.LocalMachine.OpenSubKey(Own, true)) if (o != null && o.GetValue("SetSas") != null) { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(PolicyKey, true)) if (k != null) k.DeleteValue(Policy, false); o.DeleteValue("SetSas", false); } } catch { }
             Log.Write("Unlocking from other PCs is off");
         }

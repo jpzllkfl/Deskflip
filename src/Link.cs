@@ -16,8 +16,8 @@ namespace DeskFlip
         Act, Claim, Scenes, Seen, Spec, SaveScene, WinMouse, WinButton, WinWheel, WinKey, WinFocus, WinHome, WinRestore, WinCursor, WinSize, WinAsk, WinHit, WinAck, Update,
         Carry, CarryIn, CarryOut, CarryDone,
         PutWin, CloseWin, RaiseWin, Launch, DeskAsk, AppsAsk,
-        State, Awake, Sas, ClipGot,      // older versions ignore these
-        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList }
+        State, Awake, Sas, ClipGot, Ready, Vouch, Revoke, NewCode, Hear, StopFiles,      // older versions ignore these
+        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList, Sound }
 
     class VersionException : IOException { public VersionException() : base("different DeskFlip version") { } }
 
@@ -47,10 +47,13 @@ namespace DeskFlip
             byte[] d = dialer ? mine : theirs, l = dialer ? theirs : mine;
             byte[] e1 = Derive(master, "enc>", d, l), m1 = Derive(master, "mac>", d, l);
             byte[] e2 = Derive(master, "enc<", d, l), m2 = Derive(master, "mac<", d, l);
+            Binding = Derive(master, "who?", d, l);
             if (dialer) { encOut = e1; macOut = m1; encIn = e2; macIn = m2; }
             else { encOut = e2; macOut = m2; encIn = e1; macIn = m1; }
         }
 
+        // Names this one conversation. Signing it proves who's on the other end of it, not of some other.
+        public readonly byte[] Binding;
         static byte[] Derive(byte[] master, string label, byte[] a, byte[] b)
         {
             using (HMACSHA256 h = new HMACSHA256(master))
@@ -163,6 +166,8 @@ namespace DeskFlip
         public string Host;
         public bool WasNear;
         public bool Tail;           // reached over Tailscale
+        public string Id = "";      // proved by its key; empty for versions that had none
+        public volatile bool Allowed;
         public string App = "", Macs = "";
         public volatile int State; public bool Hinted;
         public volatile bool Closed;
@@ -225,22 +230,22 @@ namespace DeskFlip
     class Bulk
     {
         readonly TcpClient tcp; readonly SecureChannel ch;
-        public Bulk(string host, int port, byte[] master, string me, bool tail)
+        public Bulk(Network net, Peer to, byte[] master, string me)
         {
-            tcp = Network.NewClient(tail);
+            bool tail = to.Tail; tcp = Network.NewClient(tail);
             // A small buffer over the internet, or old pictures queue up ahead of new ones.
             tcp.NoDelay = true; tcp.SendBufferSize = tail ? 1 << 18 : 1 << 20;
             tcp.ReceiveTimeout = 5000; tcp.SendTimeout = 15000;
-            IAsyncResult r = tcp.BeginConnect(host, port, null, null);
+            IAsyncResult r = tcp.BeginConnect(to.Host, to.Port, null, null);
             if (!r.AsyncWaitHandle.WaitOne(3000)) { tcp.Close(); throw new IOException("timed out"); }
             tcp.EndConnect(r);
             try
             {
                 if (tail) master = Network.TailKey(tcp, true);
                 ch = new SecureChannel(tcp.GetStream(), master, true);
-                Packet p = new Packet(Msg.BulkHello); p.W.Write(me);
+                Packet p = new Packet(Msg.BulkHello); p.W.Write(me); net.Trust.Prove(p, ch, true);
                 ch.Send(p.Bytes());
-                ch.Receive();       // the other side's hello
+                Peer who = new Peer(tcp, ch); BinaryReader hi = new BinaryReader(new MemoryStream(ch.Receive()), Encoding.UTF8); hi.ReadByte(); Network.ReadHello(who, hi, ch, true); if (who.Id != to.Id) throw new IOException("that isn't " + to.Name);
             }
             catch { tcp.Close(); throw; }
         }
@@ -258,7 +263,7 @@ namespace DeskFlip
     class Network
     {
         readonly Config cfg;
-        readonly byte[] master;
+        volatile byte[] master; public Trust Trust;
         readonly Dictionary<string, Peer> peers = new Dictionary<string, Peer>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, DateTime> dialing = new Dictionary<string, DateTime>();
         TcpListener listener;
@@ -271,7 +276,8 @@ namespace DeskFlip
         public Action<Peer, Msg, BinaryReader> BulkReceived;
         public Action<string> Problem;
 
-        public Network(Config c) { cfg = c; master = SecureChannel.MasterKey(c.PairingCode); }
+        public Network(Config c) { cfg = c; master = SecureChannel.MasterKey(c.PairingCode); Trust = new Trust(c); }
+        public void Rekey() { master = SecureChannel.MasterKey(cfg.PairingCode); }
 
         // lane 0 = windows, 1 = files. Throws if the PC can't be reached.
         readonly Dictionary<string, Bulk> lanes = new Dictionary<string, Bulk>();
@@ -280,13 +286,13 @@ namespace DeskFlip
             string key = lane + p.Name.ToLowerInvariant();
             Bulk b;
             lock (lanes)
-                if (!lanes.TryGetValue(key, out b)) { if (p.Closed) throw new IOException("gone"); b = new Bulk(p.Host, p.Port, master, cfg.Name, p.Tail); lanes[key] = b; }
+                if (!lanes.TryGetValue(key, out b)) { if (p.Closed) throw new IOException("gone"); b = new Bulk(this, p, master, cfg.Name); lanes[key] = b; }
             try { b.Send(k); }
             catch { b.Close(); lock (lanes) { Bulk c; if (lanes.TryGetValue(key, out c) && c == b) lanes.Remove(key); } throw; }
         }
         void DropBulk(string name)
         {
-            lock (lanes) for (int i = 0; i < 2; i++) { Bulk b; string k = i + name.ToLowerInvariant(); if (lanes.TryGetValue(k, out b)) { b.Close(); lanes.Remove(k); } }
+            lock (lanes) for (int i = 0; i < 3; i++) { Bulk b; string k = i + name.ToLowerInvariant(); if (lanes.TryGetValue(k, out b)) { b.Close(); lanes.Remove(k); } }
         }
 
         public Peer Find(string name) { lock (peers) { Peer p; return peers.TryGetValue(name, out p) ? p : null; } }
@@ -347,7 +353,8 @@ namespace DeskFlip
         public void Start()
         {
             listener = new TcpListener(IPAddress.Any, cfg.Port);
-            listener.Start();
+            // Before anyone signs in, the service holds the port. It lets go as soon as someone does.
+            for (int i = 0; ; i++) try { listener.Start(); break; } catch (SocketException) { if (i >= 20) throw; Thread.Sleep(500); }
             Run(AcceptLoop);
             try
             {
@@ -505,13 +512,14 @@ namespace DeskFlip
                 byte[] key = tail ? TailKey(c, dialer) : master;
                 SecureChannel ch = new SecureChannel(c.GetStream(), key, dialer);
                 p = new Peer(c, ch); p.Tail = tail;
-                p.SendNow(MakeHello());
+                { Packet hi = MakeHello(); Trust.Prove(hi, ch, dialer); p.SendNow(hi); }
                 BinaryReader r = new BinaryReader(new MemoryStream(p.Receive()), Encoding.UTF8);
                 Msg kind = (Msg)r.ReadByte();
                 if (kind == Msg.BulkHello && !dialer)
                 {
                     Peer owner = Find(r.ReadString());
-                    if (owner == null || owner.Host != p.Host) { c.Close(); return; }
+                    Prove(p, r, ch, false);
+                    if (owner == null || owner.Host != p.Host || p.Id == "" || owner.Id != p.Id) { c.Close(); return; }
                     c.ReceiveTimeout = 0; c.ReceiveBufferSize = 1 << 20;
                     owner.OnClose += delegate { try { c.Close(); } catch { } };
                     while (!owner.Closed)
@@ -522,13 +530,28 @@ namespace DeskFlip
                     return;
                 }
                 if (kind != Msg.Hello) throw new IOException("no hello");
-                ReadHello(p, r);
+                ReadHello(p, r, ch, dialer);
                 if (dialKey != null) lock (manual) manual[dialKey] = p.Name;
                 if (string.Equals(p.Name, cfg.Name, StringComparison.OrdinalIgnoreCase))
                 {
                     if (!IsSelf(c)) Problem("Two PCs are both called \"" + cfg.Name + "\". Rename one in its settings.");
                     c.Close(); return;
                 }
+                Run(p.WriterLoop);
+                if (!Trust.Arrive(p)) { c.Close(); return; }
+                try
+                {
+                    // Both sides have to be willing. Nothing it sends counts until then.
+                    bool said = false, willing = false;
+                    while (!(p.Allowed && willing))
+                    {
+                        if (p.Allowed && !said) { p.Send(new Packet(Msg.Ready)); said = true; }
+                        if (p.Closed) return;
+                        BinaryReader w = new BinaryReader(new MemoryStream(p.Receive()), Encoding.UTF8); if ((Msg)w.ReadByte() == Msg.Ready) willing = true;
+                    }
+                    if (!said) p.Send(new Packet(Msg.Ready));
+                }
+                finally { Trust.Leave(p); }
                 lock (peers)
                 {
                     if (peers.ContainsKey(p.Name)) { c.Close(); return; }
@@ -536,14 +559,13 @@ namespace DeskFlip
                 }
                 joined = true;
                 Log.Write("Connected to " + p.Name + " at " + p.Address + (p.Tail ? " over Tailscale" : ""));
-                Run(p.WriterLoop);
                 Joined(p);
                 while (!p.Closed)
                 {
                     BinaryReader m = new BinaryReader(new MemoryStream(p.Receive()), Encoding.UTF8);
                     Msg t = (Msg)m.ReadByte();
                     if (t == Msg.Ping) continue;
-                    if (t == Msg.Hello) ReadHello(p, m);
+                    if (t == Msg.Hello) ReadHello(p, m, null, false);
                     Received(p, t, m);
                 }
             }
@@ -575,7 +597,13 @@ namespace DeskFlip
             catch { return false; }
         }
 
-        static void ReadHello(Peer p, BinaryReader r)
+        static void Prove(Peer p, BinaryReader r, SecureChannel ch, bool dialer)
+        {
+            if (ch == null || r.BaseStream.Position >= r.BaseStream.Length) return; string pub = r.ReadString(); int n = r.ReadInt32(); if (n < 1 || n > 1024) throw new IOException("bad proof");
+            // It signed its own side of this conversation: the opposite of ours.
+            if (!Identity.Check(pub, Trust.Claim(ch.Binding, !dialer), r.ReadBytes(n))) throw new IOException("it couldn't prove who it is"); p.Id = Identity.Id(pub);
+        }
+        public static void ReadHello(Peer p, BinaryReader r, SecureChannel ch, bool dialer)
         {
             string n = Config.CleanName(r.ReadString());
             if (n == "") throw new IOException("peer has no name");
@@ -586,6 +614,7 @@ namespace DeskFlip
             p.Port = r.ReadInt32();
             p.App = r.ReadString();
             if (r.BaseStream.Position < r.BaseStream.Length) p.Macs = r.ReadString();
+            Prove(p, r, ch, dialer);
         }
     }
 }

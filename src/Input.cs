@@ -18,6 +18,7 @@ namespace DeskFlip
 
         // The left button came up before a window handed over mid-drag could be picked up here.
         public static volatile bool LeftLost;
+        public static volatile bool LockOnly;      // before anyone has signed in: the sign-in screen or nothing
         public static volatile int PressCount;     // goes up with every press of the left button, real or forwarded
         public static bool LeftDown { get { lock (gate) return buttons.Contains(4u); } }
         public static void Escape() { lock (gate) { RawKey(0x1B, 1, false, false); RawKey(0x1B, 1, false, true); } }
@@ -27,6 +28,7 @@ namespace DeskFlip
         static void Send(Native.INPUT i)
         {
             if (Secure.On && Secure.Send(i)) return;
+            if (LockOnly) return;
             Native.SendInput(1, new Native.INPUT[] { i }, Marshal.SizeOf(typeof(Native.INPUT)));
         }
 

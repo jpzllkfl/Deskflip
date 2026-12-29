@@ -70,6 +70,9 @@ namespace DeskFlip
         public bool UseTailscale = true, AutoUpdate = true, Dock = true, Tips = true, KeepAwake = true;
         public readonly Dictionary<string, string> Macs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public int MaxFileMB = 2048;
+        // This PC's own key, the PCs allowed to connect, and the ones turned away. By key, not name.
+        public string IdentityKey = ""; public long TrustUntil; public bool ReadOnly; public static Action<Config> Saved;
+        public readonly Dictionary<string, Friend> Friends = new Dictionary<string, Friend>(); public readonly Dictionary<string, string> Blocked = new Dictionary<string, string>();
         public string Hotkey = "ctrl+alt";
         public int Port = 47800;
         public List<string> Peers = new List<string>();
@@ -114,10 +117,17 @@ namespace DeskFlip
         static bool Yes(string v) { v = v.ToLowerInvariant(); return v == "yes" || v == "true" || v == "1" || v == "on"; }
         static string YN(bool b) { return b ? "yes" : "no"; }
 
-        public static Config Load()
+        public static Config Load() { return Load(FilePath, DataProtectionScope.CurrentUser); }
+        public static Config Load(string file, DataProtectionScope scope)
+        {
+            Config c = Parse(file, scope);
+            if (c.IdentityKey == "") { c.IdentityKey = Identity.Create(2048); if (!c.ReadOnly && c.PairingCode != "") c.TrustUntil = DateTime.UtcNow.AddMinutes(30).Ticks; if (scope == DataProtectionScope.CurrentUser) c.Save(); }
+            return c;
+        }
+        static Config Parse(string file, DataProtectionScope scope)
         {
             Config c = new Config();
-            foreach (string raw in File.ReadAllLines(FilePath))
+            foreach (string raw in File.ReadAllLines(file))
             {
                 string line = raw.Trim();
                 int eq = line.IndexOf('=');
@@ -126,7 +136,11 @@ namespace DeskFlip
                 string kl = k.ToLowerInvariant();
                 int n;
                 if (kl == "name") c.Name = CleanName(v);
-                else if (kl == "pairing") c.PairingCode = Unprotect(v);
+                else if (kl == "pairing") c.PairingCode = Unprotect(v, scope);
+                else if (kl == "identity") c.IdentityKey = Unprotect(v, scope);
+                else if (kl == "trust_until") long.TryParse(v, out c.TrustUntil);
+                else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
+                else if (kl.StartsWith("block.")) { if (kl.Length == 70) c.Blocked[kl.Substring(6)] = CleanName(v); }
                 else if (kl == "keyboard_here") c.KeyboardHere = Yes(v);
                 else if (kl == "share_input") c.ShareInput = Yes(v);
                 else if (kl == "share_clipboard") c.ShareClipboard = Yes(v);
@@ -152,10 +166,10 @@ namespace DeskFlip
         }
 
         readonly object saveLock = new object();
-        public void Save() { lock (saveLock) SaveNow(); }
-        void SaveNow()
+        public void Save() { if (ReadOnly) return; lock (saveLock) { string s = Write(DataProtectionScope.CurrentUser); Directory.CreateDirectory(Dir); Store(s); } Action<Config> a = Saved; if (a != null) a(this); }
+        public string Write(DataProtectionScope scope)
         {
-            Directory.CreateDirectory(Dir);
+            if (IdentityKey == "") IdentityKey = Identity.Create(2048);
             StringBuilder b = new StringBuilder();
             b.AppendLine("; DeskFlip settings. Edit, save, then choose Restart from the tray menu.");
             b.AppendLine("name = " + Name);
@@ -199,22 +213,31 @@ namespace DeskFlip
             b.AppendLine("port = " + Port);
             b.AppendLine();
             b.AppendLine("; Written by DeskFlip. The pairing code is encrypted for this Windows user.");
-            b.AppendLine("pairing = " + Protect(PairingCode));
+            b.AppendLine("pairing = " + Protect(PairingCode, scope));
+            b.AppendLine("identity = " + Protect(IdentityKey, scope));
+            if (TrustUntil > DateTime.UtcNow.Ticks) b.AppendLine("trust_until = " + TrustUntil);
+            b.AppendLine("; PCs that may connect, by the key each one proves it has. Change these in the app.");
+            foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Friends)) b.AppendLine("allow." + f.Key + " = " + f.Value.Name + " | " + f.Value.Deny + " | " + (f.Value.Hear ? "hear" : ""));
+            foreach (KeyValuePair<string, string> f in new Dictionary<string, string>(Blocked)) b.AppendLine("block." + f.Key + " = " + f.Value);
             foreach (KeyValuePair<string, List<Wire>> p in KnownPeers) b.AppendLine("peer." + p.Key + " = " + Wire.Join(p.Value));
             lock (Macs) foreach (KeyValuePair<string, string> m in Macs) b.AppendLine("mac." + m.Key + " = " + m.Value);
+            return b.ToString();
+        }
+        void Store(string s)
+        {
             string tmp = FilePath + ".tmp";
-            File.WriteAllText(tmp, b.ToString());
+            File.WriteAllText(tmp, s);
             if (File.Exists(FilePath)) File.Delete(FilePath);
             File.Move(tmp, FilePath);
         }
 
-        static string Protect(string s)
+        static string Protect(string s, DataProtectionScope scope)
         {
-            return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
+            return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, scope));
         }
-        static string Unprotect(string s)
+        static string Unprotect(string s, DataProtectionScope scope)
         {
-            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser)); }
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, scope)); }
             catch { return ""; }
         }
     }

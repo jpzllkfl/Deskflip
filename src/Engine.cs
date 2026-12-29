@@ -105,7 +105,8 @@ namespace DeskFlip
     {
         public readonly Config Cfg;
         public readonly IMonitorControl Monitors;
-        public readonly Network Net;
+        public readonly Network Net; public Trust Trust { get { return Net.Trust; } }
+        public bool Gate;           // running before anyone has signed in: only the lock screen counts
         readonly BlockingCollection<Action> work = new BlockingCollection<Action>();
         readonly BlockingCollection<Action> ddc = new BlockingCollection<Action>();
 
@@ -127,7 +128,8 @@ namespace DeskFlip
         public WindowShare Windows;
         public PortalHost Portals;
         public Desk Desk;
-        public Hands Hands;
+        public Hands Hands; public Sound Sound;
+        public Action<Pill> ShowPill; public Action<string> DropPill;
         public Action UpdateAsked;
         public IntPtr Placed;               // the last window put somewhere while it was open: it gets the keyboard afterwards
         public volatile bool Arranging;      // Desk view is open here, so don't take the focus from it
@@ -495,6 +497,7 @@ namespace DeskFlip
             OnScene(r);
         }
 
+        public void Tell1(Peer p, string t, string d) { Packet k = new Packet(Msg.Note); k.W.Write(t); k.W.Write(d); p.Send(k); }
         public void Tell(string t, string d)
         {
             Hud(t, d, true);
@@ -708,7 +711,7 @@ namespace DeskFlip
 
         void OnJoined(Peer p)
         {
-            SendMine(p); { bool z; asleep.TryRemove(p.Name, out z); }
+            SendMine(p); if (Sound != null) Sound.Joined(p); { bool z; asleep.TryRemove(p.Name, out z); }
             if (p.Macs != "" && IsNear(p)) { bool same; lock (Cfg.Macs) { string m; same = Cfg.Macs.TryGetValue(p.Name, out m) && m == p.Macs; Cfg.Macs[p.Name] = p.Macs; } if (!same) Cfg.Save(); }
             if (!IsNear(p)) { Hud(p.Name + " is connected", "Its windows and apps are in Desk view.", false); if (PeersChanged != null) PeersChanged(); return; }
             p.WasNear = true;
@@ -797,7 +800,7 @@ namespace DeskFlip
         {
             if (Portals != null) Portals.PeerGone(p);
             if (Desk != null) Desk.PeerGone(p);
-            if (Clip != null) Clip.Forget(p.Name);
+            if (Clip != null) { Clip.Forget(p.Name); Clip.Dropped(p); } if (Sound != null) Sound.Gone(p);
             if ((p.State & PcState.Asleep) != 0) asleep[p.Name] = true;
             if (controller == p) { controller = null; Injector.ReleaseAll(); }
             if (RemoteTarget == p)
@@ -812,9 +815,15 @@ namespace DeskFlip
         // Runs on the peer's own network thread. Input is handled right here to keep latency down.
         void OnReceived(Peer p, Msg t, BinaryReader r)
         {
+            if (!Permits(p, t, r)) return;
             if (!IsNear(p) && (t == Msg.Key || t == Msg.Move || t == Msg.Button || t == Msg.Wheel || t == Msg.Release || t == Msg.Scene || t == Msg.Focus || t == Msg.Cross || t == Msg.Run || t == Msg.Bring || t == Msg.Act || t == Msg.Claim || t == Msg.Scenes || t == Msg.Seen || t == Msg.Spec || t == Msg.SaveScene)) return;
             switch (t)
             {
+                case Msg.Vouch: { string k = r.ReadString(), n = Config.CleanName(r.ReadString()); Trust.Vouched(p, k, n); return; }
+                case Msg.Revoke: { string k = r.ReadString(), n = Config.CleanName(r.ReadString()); if (k != p.Id && k != Trust.Id && Trust.Of(k) != null) { Trust.Remove(k, n); foreach (Peer q in Net.All()) if (q.Id == k) q.Close(); } return; }
+                case Msg.NewCode: { string c = Config.NormalizeCode(r.ReadString()); if (c.Length == 20) { Cfg.PairingCode = c; Cfg.Save(); Net.Rekey(); Log.Write(p.Name + " passed on a new pairing code"); } return; }
+                case Msg.StopFiles: if (Clip != null) Clip.Stop(r.ReadInt32()); return;
+                case Msg.Hear: { bool on = r.ReadBoolean(); if (Sound != null) Sound.Asked(p, on); return; }
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
                     if (!p.KeyboardHere || !Cfg.ShareInput || Cfg.KeyboardHere) return;
                     controller = p; if (t == Msg.Button || t == Msg.Key) Knock(t == Msg.Button);
@@ -879,6 +888,52 @@ namespace DeskFlip
             }
         }
 
+        // ---- what each PC may do here
+
+        static char Needs(Msg t)
+        {
+            switch (t)
+            {
+                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: return May.Control;
+                case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: case Msg.DeskAsk: case Msg.AppsAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore: case Msg.WinSize: case Msg.WinAsk: return May.Windows;
+                case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: return May.Files;
+                case Msg.Hear: return May.Hear;
+            }
+            return '\0';
+        }
+        bool Permits(Peer p, Msg t, BinaryReader r)
+        {
+            char need = Needs(t); if (need != '\0' && t != Msg.Hear && !Trust.Can(p, need)) return false;
+            // Who's in, who's out and the code: only for PCs with nothing held back, or a limited one could invite an unlimited friend.
+            if (t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode) { Friend f = Trust.Of(p.Id); if (f == null || f.Deny != "") return false; }
+            // Without control it can look, not touch.
+            if ((t == Msg.WinKey || t == Msg.WinButton || t == Msg.WinWheel || t == Msg.WinMouse || t == Msg.CloseWin || t == Msg.Launch) && !Trust.Can(p, May.Control)) return false;
+            if (!IsNear(p) && (need == May.Control || t == Msg.WinButton || t == Msg.WinKey || t == Msg.WinMouse)) lock (touched) touched[p.Id] = Environment.TickCount;
+            if (!Gate) return true;
+            // Nobody has signed in. Type, click and look, but nothing that could start a program as the system account.
+            if (t == Msg.PutWin) { long at = r.BaseStream.Position, h = r.ReadInt64(); r.BaseStream.Position = at; return h < 0 && h >= -16; }
+            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || need == May.Files || need == May.Hear);
+        }
+        readonly Dictionary<string, int> touched = new Dictionary<string, int>(); readonly HashSet<string> shown = new HashSet<string>();
+
+        public void Allow(Peer p) { Trust.Allow(p); foreach (Peer q in Net.All()) { Packet k = new Packet(Msg.Vouch); k.W.Write(p.Id); k.W.Write(p.Name); q.Send(k); } }
+        // Out here, and on every PC that's connected.
+        public void RemovePc(string key, string name) { foreach (Peer q in Net.All()) { if (q.Id == key) continue; Packet k = new Packet(Msg.Revoke); k.W.Write(key); k.W.Write(name); q.Send(k); } Trust.Remove(key, name); foreach (Peer q in Net.All()) if (q.Id == key) q.Close(); Cfg.KnownPeers.Remove(name); lock (Cfg.Macs) Cfg.Macs.Remove(name); Cfg.Save(); }
+        public void ChangeCode() { string c = Config.NormalizeCode(Config.NewPairingCode()); foreach (Peer q in Net.All()) { Packet k = new Packet(Msg.NewCode); k.W.Write(c); q.Send(k); } Cfg.PairingCode = c; Cfg.Save(); Net.Rekey(); Log.Write("New pairing code"); }
+
+        // Anyone at this PC can see that another one is using it, and stop it.
+        void Watched()
+        {
+            if (ShowPill == null) return; HashSet<string> now = new HashSet<string>();
+            foreach (Peer p in Net.All())
+            {
+                if (IsNear(p)) continue; int t; bool busy; lock (touched) busy = touched.TryGetValue(p.Id, out t) && unchecked(Environment.TickCount - t) < 8000; bool sees = Windows != null && Windows.Lends(p.Name); if (!busy && !sees) continue;
+                now.Add("use" + p.Id); Peer q = p; Pill x = new Pill(); x.Key = "use" + p.Id; x.Pc = p.Name; x.Title = "In use by " + p.Name; x.Detail = busy ? "Typing or clicking" : "Watching a window or screen"; x.Button = "Disconnect"; x.Do = delegate { Trust.Pause(q); }; ShowPill(x);
+            }
+            foreach (string k in new List<string>(shown)) if (!now.Contains(k)) { shown.Remove(k); DropPill(k); }
+            foreach (string k in now) shown.Add(k);
+        }
+
         // Runs a window command on whichever PC the window lives on.
         public void Command(string pc, Msg m, Action<BinaryWriter> body)
         {
@@ -902,6 +957,8 @@ namespace DeskFlip
 
         void OnBulk(Peer p, Msg t, BinaryReader r)
         {
+            if (Gate) return;
+            if (t == Msg.Sound) { if (Sound != null) Sound.Heard(p, r); return; }
             if (t >= Msg.WinOpen && t <= Msg.WinClose) { if (Portals != null && Cfg.ShareWindows) Portals.OnBulk(p, t, r); }
             else if (t >= Msg.DeskList) { if (Desk != null) Desk.OnBulk(p, t, r); }
             else if (Clip != null) Clip.OnBulk(p, t, r);

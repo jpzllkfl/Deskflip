@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Tag matches the version in the code
@@ -54,11 +54,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: DeskFlip
+      - id: key
+        run: if grep -q 'SignKey = ""' src/Update.cs; then echo signed=false; else echo signed=true; fi >> "$GITHUB_OUTPUT"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,6 +80,8 @@ jobs:
           else
             gh release create "v$v" DeskFlip.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
           fi
+  # Once releases are signed by hand, there's nothing to install until that's done. Run it from the Actions page then.
   update:
     needs: release
+    if: needs.release.outputs.signed != 'true'
     uses: ./.github/workflows/update-check.yml

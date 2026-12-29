@@ -19,7 +19,9 @@ namespace DeskFlip
 {
     class Updater
     {
-        public const string Version = "4.1.1", Repo = "jpzllkfl/Deskflip";
+        public const string Version = "4.2.0", Repo = "jpzllkfl/Deskflip";
+        // The public half of the key that releases are signed with. While it's empty, signatures aren't asked for. See docs/releasing.md.
+        public const string SignKey = "";
 #if UPDATETEST
         const string Api = "http://127.0.0.1:47899/releases";      // tests/smoke.ps1 stands in for GitHub
 #else
@@ -68,25 +70,39 @@ namespace DeskFlip
         // Version numbers from a release name like v4.1.0. Null if it isn't one.
         public static Version Number(string tag) { System.Version v; string t = (tag ?? "").Trim().TrimStart('v', 'V'); return System.Version.TryParse(t.IndexOf('.') < 0 ? t + ".0" : t, out v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : null; }
 
+        public class Release { public System.Version Version; public string Tag = "", Url = "", Digest = "", Signature = "", When = ""; }
+        public static byte[] Fetch(string u, int max) { return Bytes(u, max); }
+        public static List<Release> Releases()
+        {
+            List<object> all = Json.Parse(Encoding.UTF8.GetString(Bytes(Api, 8000000))) as List<object>; if (all == null) throw new IOException("GitHub's answer made no sense"); List<Release> l = new List<Release>();
+            foreach (object x in all)
+            {
+                Release r = new Release(); r.Tag = Json.Text(x, "tag_name"); r.Version = Number(r.Tag); if (r.Version == null || Json.Yes(x, "draft") || Json.Yes(x, "prerelease")) continue; r.When = Json.Text(x, "published_at").Replace("T", " ").Replace("Z", " UTC");
+                foreach (object a in Json.List(x, "assets")) { string n = Json.Text(a, "name"), u = Json.Text(a, "browser_download_url"); if (n == "DeskFlip.zip" && Json.Text(a, "digest").StartsWith("sha256:")) { r.Url = u; r.Digest = Json.Text(a, "digest"); } if (n == "DeskFlip.zip.sig") r.Signature = u; }
+                l.Add(r);
+            }
+            return l;
+        }
+
         public bool Check(bool asked)
         {
             if (asked) Say("Checking...");
             try
             {
                 // The highest version number wins, whatever else has been published.
-                object o = null; System.Version v = null; bool any = false; List<object> all = Json.Parse(Encoding.UTF8.GetString(Bytes(Api, 8000000))) as List<object>; if (all == null) throw new IOException("GitHub's answer made no sense");
-                foreach (object x in all) { System.Version n = Number(Json.Text(x, "tag_name")); if (n == null || Json.Yes(x, "draft") || Json.Yes(x, "prerelease")) continue; any = true; if (v == null || n > v) { v = n; o = x; } }
-                if (!any) { Ready = false; Say("Nothing has been released yet."); return false; }
-                if (v <= Number(Version)) { Ready = false; Say("You have the newest version."); return false; }
-                url = digest = null;
-                foreach (object a in Json.List(o, "assets")) if (Json.Text(a, "name") == "DeskFlip.zip") { url = Json.Text(a, "browser_download_url"); digest = Json.Text(a, "digest"); }
-                if (string.IsNullOrEmpty(url) || digest == null || !digest.StartsWith("sha256:")) { Say("Version " + v + " is still being put together. Try again in a few minutes."); return false; }
-                Newest = v.ToString(); Ready = true; Say("Version " + v + " is ready."); return true;
+                Release o = null; foreach (Release r in Releases()) if (o == null || r.Version > o.Version) o = r;
+                if (o == null) { Ready = false; Say("Nothing has been released yet."); return false; }
+                if (o.Version <= Number(Version)) { Ready = false; Say("You have the newest version."); return false; }
+                url = o.Url; digest = o.Digest; sig = o.Signature; Newest = o.Version.ToString();
+                if (url == "") { Ready = false; Say("Version " + Newest + " is still being put together. Try again in a few minutes."); Log.Write("Version " + Newest + " has no program attached yet"); return false; }
+                if (SignKey != "" && sig == "") { Ready = false; Say("Version " + Newest + " is waiting to be signed."); Log.Write("Version " + Newest + " isn't signed yet"); if (Signing.HasKey && told != Newest) { told = Newest; eng.Hud("DeskFlip " + Newest + " needs your signature", "No PC will install it until you sign it. Run DeskFlip.exe /signing.", true); } return false; }
+                Ready = true; Say("Version " + Newest + " is ready."); return true;
             }
-            catch (WebException e) { HttpWebResponse r = e.Response as HttpWebResponse; Say(r != null && r.StatusCode == HttpStatusCode.NotFound ? "Nothing has been released yet." : "Couldn't reach GitHub."); if (r == null || r.StatusCode != HttpStatusCode.NotFound) Log.Write("Update check: " + e.Message); }
+            catch (WebException e) { HttpWebResponse r = e.Response as HttpWebResponse; Say(r != null && r.StatusCode == HttpStatusCode.NotFound ? "Nothing has been released yet." : "Couldn't reach GitHub."); Log.Write("Update check: " + e.Message); }
             catch (Exception e) { Say("The update check didn't work."); Log.Write("Update check: " + e.Message); }
             return false;
         }
+        string sig = "", told = "";
 
         public void CheckAsync() { ThreadPool.QueueUserWorkItem(delegate { Check(true); }); }
         // Every PC fetches it from GitHub for itself, so one PC can't pass another something odd.
@@ -101,6 +117,8 @@ namespace DeskFlip
                 if (!Ready && !Check(asked)) return;
                 Say("Downloading version " + Newest + "..."); byte[] zip = Bytes(url, 60000000);
                 using (SHA256 h = SHA256.Create()) if ("sha256:" + BitConverter.ToString(h.ComputeHash(zip)).Replace("-", "").ToLowerInvariant() != digest.ToLowerInvariant()) throw new IOException("the download doesn't match what GitHub published");
+                // GitHub vouches for the download. Only the signature vouches for who made it.
+                if (SignKey != "") { bool ok = false; if (sig != "") { string b = Encoding.ASCII.GetString(Bytes(sig, 10000)).Trim(); try { ok = Identity.Check(SignKey, Signing.Statement(Newest, digest.Substring(7)), Convert.FromBase64String(b)); } catch (FormatException) { } } if (!ok) throw new IOException("it isn't signed by DeskFlip's developer"); }
                 Dictionary<string, byte[]> got = Unzip(zip); if (!got.ContainsKey(files[0])) throw new IOException("the download has no DeskFlip.exe");
                 Say("Installing..."); Swap(Dir, got); Log.Write("Updated from " + Version + " to " + Newest); tray.RestartSoon();
             }

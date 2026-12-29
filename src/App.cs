@@ -25,6 +25,7 @@ namespace DeskFlip
             string a = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             if (a == "/hand" && args.Length > 1) { try { return HandForm.Main_(args[1]); } catch { return 1; } }
             int? sec = Secure.Run(args); if (sec != null) return sec.Value;
+            if (a == "/signing") { Application.Run(new SigningForm()); return 0; }
             if (a == "/install") return Setup.Install();
             if (a == "/uninstall") return Setup.Uninstall();
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Write("Crash: " + e.ExceptionObject); };
@@ -59,7 +60,7 @@ namespace DeskFlip
             return 0;
         }
 
-        static IMonitorControl MakeMonitors()
+        public static IMonitorControl MakeMonitors()
         {
 #if SIM
             return new SimMonitors();
@@ -116,7 +117,7 @@ namespace DeskFlip
         readonly HotWindow win;
         readonly List<HudForm> huds = new List<HudForm>();
         readonly Icon on, off; Dock dock; bool first;
-        public Updater Updates; public static Icon Mark;
+        public Updater Updates; public static Icon Mark; Pills pills;
         MainWindow main; DeskView deskView;
         public Icon AppIcon { get { return on; } }
 
@@ -155,6 +156,9 @@ namespace DeskFlip
             eng.SendWindowHere = delegate { UI(delegate { if (eng.Portals.SendHome()) return; string r = eng.Windows.SendActive(); if (r != "") ShowHud("Windows", r, false); }); };
 
             if (cfg.Wires.Count == 0) Log.Write("Learn: " + eng.LearnInputsNow());
+            pills = new Pills(eng); eng.Sound = new Sound(eng); eng.ShowPill = delegate(Pill p) { UI(delegate { pills.Put(p); }); }; eng.DropPill = delegate(string k) { UI(delegate { pills.Drop(k); }); };
+            eng.Trust.Ask = delegate(Peer p) { UI(delegate { new AskForm(eng, p).Show(); }); }; eng.Trust.Notice = delegate(string t, string d) { eng.Hud(t, d, false); }; eng.Trust.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); };
+            Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
             eng.Start();
             win.Copied = eng.Clip.OnCopied; eng.Clip.Listen();
             win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };
@@ -244,7 +248,7 @@ namespace DeskFlip
         public void OpenSettings() { cfg.Save(); Process.Start("notepad.exe", "\"" + Config.FilePath + "\""); }
         public void OpenLog() { Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); }
         public void Restart() { Process.Start(Application.ExecutablePath, "/restart"); Quit(); }
-        public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
+        public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Sound.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
 
         static Icon Draw(bool live)
         {

@@ -191,6 +191,10 @@ namespace DeskFlip
                 else if (k == "search") { G.DrawEllipse(n, X + 2.5f * u, Y + 2.5f * u, 8 * u, 8 * u); line(9.6f, 9.6f, 13.5f, 13.5f); }
                 else if (k == "lock") { box(3.2f, 7, 9.6f, 7, 1.6f); G.DrawArc(n, X + 5 * u, Y + 2 * u, 6 * u, 7 * u, 180, 180); line(5, 5.5f, 5, 7); line(11, 5.5f, 11, 7); }
                 else if (k == "moon") { using (GraphicsPath p = new GraphicsPath()) { p.AddArc(X + 2.5f * u, Y + 2.5f * u, 11 * u, 11 * u, 40, 235); p.AddArc(X + 6.6f * u, Y + 1.2f * u, 8.6f * u, 8.6f * u, 235, -190); p.CloseFigure(); G.DrawPath(n, p); } }
+                else if (k == "files") { box(3, 1.8f, 10, 12.4f, 1.6f); line(5.6f, 6, 10.4f, 6); line(5.6f, 9, 10.4f, 9); }
+                else if (k == "back") { line(10, 3, 5, 8); line(5, 8, 10, 13); }
+                else if (k == "go") { line(6, 3, 11, 8); line(11, 8, 6, 13); }
+                else if (k == "sound") { line(2.5f, 6, 2.5f, 10); line(2.5f, 6, 5, 6); line(5, 6, 8.5f, 3); line(8.5f, 3, 8.5f, 13); line(8.5f, 13, 5, 10); line(5, 10, 2.5f, 10); G.DrawArc(n, X + 8 * u, Y + 4.5f * u, 5 * u, 7 * u, -60, 120); }
                 else if (k == "grid") { box(2, 2, 5, 5, 1); box(9, 2, 5, 5, 1); box(2, 9, 5, 5, 1); box(9, 9, 5, 5, 1); }
             }
         }
@@ -256,7 +260,7 @@ namespace DeskFlip
         public void Open(int page)
         {
             if (!Visible) Settle = true;
-            tab = page; want = null; note = ""; showCode = false; ResetFocus();
+            tab = page; one = sure = ""; want = null; note = ""; showCode = false; ResetFocus();
             Rectangle[] mine = eng.CurrentLayout.MyRects();
             if (!Visible && mine.Length > 0)
             {
@@ -274,7 +278,7 @@ namespace DeskFlip
 
         protected override bool ProcessCmdKey(ref Message m, Keys k)
         {
-            if (k == Keys.Escape) { if (tab == 0 && Differs()) { want = null; Invalidate(); } else Hide(); return true; }
+            if (k == Keys.Escape) { if (tab == 1 && one != "") { one = ""; Settle = true; Invalidate(); } else if (tab == 0 && Differs()) { want = null; Invalidate(); } else Hide(); return true; }
             if (tab == 0)
             {
                 int n = k >= Keys.D1 && k <= Keys.D9 ? k - Keys.D0 : k >= Keys.NumPad1 && k <= Keys.NumPad9 ? k - Keys.NumPad0 : 0;
@@ -361,31 +365,56 @@ namespace DeskFlip
 
         // ---- PCs
 
+        string one = "";      // the PC being looked at, by key
+        string Friendly(string name) { foreach (KeyValuePair<string, Friend> f in cfg.Friends) if (Theme.Same(f.Value.Name, name)) return f.Key; return ""; }
         void Computers(float y)
         {
+            if (one != "" && eng.Trust.Of(one) != null) { OnePc(y); return; } one = "";
+            // At the door
+            foreach (Peer w in eng.Trust.Waiting())
+            {
+                Peer p = w; if (y > H - 260) break; bool old = p.Id == "", pau = !old && eng.Trust.Paused(p.Id); Box(R(L, y, PW, 70), Theme.Mix(Theme.Panel, Theme.Warn, .08), 14, Theme.Mix(Theme.Panel, Theme.Warn, .45)); Box(R(L + 16, y + 16, 38, 38), Theme.Mix(Theme.Panel, Theme.Warn, .22), 11); Glyph("pc", L + 26, y + 26, 18, Theme.Warn);
+                Text_(p.Name + (old ? " needs an update" : pau ? " is disconnected" : " wants to connect"), R(L + 70, y + 13, 380, 24), 15, Theme.Text, true); Text_(old ? "It has version " + (p.App == "" ? "?" : p.App) + ". Update it to connect again." : pau ? "You disconnected it." : "Both PCs should show " + eng.Trust.CompareWith(p) + ".", R(L + 70, y + 35, 420, 20), 13, Theme.Muted);
+                if (!old) { Button(pau ? "Reconnect" : "Allow", R(L + PW - 116, y + 17, 100, 36), delegate { if (pau) eng.Trust.Resume(p.Id); else eng.Allow(p); }, true, true, "al" + p.Id); if (!pau) Button("Block", R(L + PW - 200, y + 17, 76, 36), delegate { eng.Trust.Remove(p.Id, p.Name); }, false, true, "bl" + p.Id); }
+                else Button("Update it", R(L + PW - 116, y + 17, 100, 36), delegate { p.Send(new Packet(Msg.Update)); note = "asked"; }, false, true, "up" + p.Name); y += 82;
+            }
             List<string> names = new List<string>(); names.Add(cfg.Name);
             foreach (Peer p in eng.Net.All()) names.Add(p.Name);
             foreach (string k in cfg.KnownPeers.Keys) if (!names.Exists(delegate(string x) { return Theme.Same(x, k); })) names.Add(k);
-            string host = eng.HostName(); List<string> sleepers = eng.Sleepers(); int fit = Math.Min(names.Count, (int)((H - y - 190) / 70)); Surface(R(L, y, PW, fit * 70));
+            foreach (Friend f in cfg.Friends.Values) { string k = f.Name; if (!names.Exists(delegate(string x) { return Theme.Same(x, k); })) names.Add(k); }
+            string host = eng.HostName(); List<string> sleepers = eng.Sleepers(); int fit = Math.Max(1, Math.Min(names.Count, (int)((H - y - 190) / 70))); Surface(R(L, y, PW, fit * 70));
             for (int i = 0; i < fit; i++)
             {
-                string n = names[i]; bool me = Theme.Same(n, cfg.Name); Peer p = me ? null : eng.Net.Find(n); bool up = me || p != null, far = !me && eng.IsFar(n), locked = p != null && (p.State & PcState.Locked) != 0, naps = sleepers.Contains(n); Color c = up ? Theme.Pc(n) : Theme.Faint;
+                string n = names[i]; bool me = Theme.Same(n, cfg.Name); Peer p = me ? null : eng.Net.Find(n); bool up = me || p != null, far = !me && eng.IsFar(n), locked = p != null && (p.State & PcState.Locked) != 0, naps = sleepers.Contains(n); Color c = up ? Theme.Pc(n) : Theme.Faint; string key = me ? "" : p != null ? p.Id : Friendly(n);
+                if (key != "") { int st = Click_("one" + n, R(L + 4, y + 4, PW - 8, 62), delegate { one = key; Settle = true; }, 11); float h = To("one" + n, st > 0 ? 1 : 0); if (h > 0) Box(R(L + 4, y + 4, PW - 8, 62), Theme.Mix(Theme.Panel, Theme.Raised, h * .7), 11); Glyph("go", L + PW - 32, y + 28, 14, Theme.Faint); }
                 if (i > 0) Rule(L + 70, y, PW - 70);
                 Box(R(L + 16, y + 16, 38, 38), Theme.Mix(Theme.Panel, c, .20), 11); Glyph(locked ? "lock" : naps ? "moon" : "pc", L + 26, y + 26, 18, c);
                 Text_(n + (me ? "  (this PC)" : ""), R(L + 70, y + 13, 330, 24), 15, up ? Theme.Text : Theme.Muted, true);
-                List<string> d = new List<string>(); foreach (Wire w in eng.WiresOf(n)) d.Add(Inputs.Name(w.Code)); string cables = string.Join(" and ", d.ToArray());
-                string s = !up ? naps ? "Asleep or off" : "Offline" : locked ? "Locked" : far ? (p.Tail ? "Over Tailscale" : "On your network") + ". Open its screen or windows from the dock." : d.Count == 0 ? "Inputs not learned yet" : cables; if (Theme.Same(n, host)) s = "Keyboard and mouse are here.  " + s;
-                bool act = me && !cfg.KeyboardHere || naps || locked; Text_(s, R(L + 70, y + 35, PW - (act ? 230 : 90), 20), 13, up && d.Count == 0 && !far ? Theme.Warn : Theme.Muted);
-                string go = me && !cfg.KeyboardHere ? "My keyboard is here" : naps ? "Wake" : locked ? "Unlock" : "";
-                if (go != "") { float gw = Measure(go, 13.5f, true) + 30; Button(go, R(L + PW - 16 - gw, y + 17, gw, 36), delegate { if (me) tray.KeyboardIsHere(true); else if (naps) eng.WakeOnly(n); else { Hide(); eng.Unlock(n, 0); } }, false, true, "go" + n); }
+                List<string> d = new List<string>(); foreach (Wire w in eng.WiresOf(n)) d.Add(Inputs.Name(w.Code)); string cables = string.Join(" and ", d.ToArray()); Friend fr = key == "" ? null : eng.Trust.Of(key);
+                string s = !up ? naps ? "Asleep or off" : "Offline" : locked ? "Locked" : far ? (p.Tail ? "Over Tailscale" : "On your network") : d.Count == 0 ? "Inputs not learned yet" : cables; if (Theme.Same(n, host)) s = "Keyboard and mouse are here.  " + s; if (fr != null && fr.Deny != "") s += ".  Limited"; if (fr != null && fr.Hear) s += ".  Its sound plays here";
+                string go = me && !cfg.KeyboardHere ? "My keyboard is here" : naps ? "Wake" : locked ? "Unlock" : ""; float r_ = key != "" ? 48 : 16; Text_(s, R(L + 70, y + 35, PW - (go != "" ? 270 : 130), 20), 13, up && d.Count == 0 && !far ? Theme.Warn : Theme.Muted);
+                if (go != "") { float gw = Measure(go, 13.5f, true) + 30; Button(go, R(L + PW - r_ - gw, y + 17, gw, 36), delegate { if (me) tray.KeyboardIsHere(true); else if (naps) eng.WakeOnly(n); else { Hide(); eng.Unlock(n, 0); } }, false, true, "go" + n); }
                 y += 70;
             }
             y += 26; Label_("Add another PC", L, y); y += 30; bool tail = Tail.Up && cfg.UseTailscale; Surface(R(L, y, PW, 116));
-            Wrap(tail ? "Install DeskFlip on it and sign in to Tailscale as " + Tail.Account + ". It connects by itself, from anywhere." : "Install DeskFlip on it and enter this pairing code. With Tailscale on both PCs you don't need one, and distance doesn't matter.", R(L + 20, y + 16, PW - 40, 40), 13.5f, Theme.Text);
-            Text_(tail ? "Without Tailscale, use this code" : "Pairing code", R(L + 20, y + 66, 220, 34), 13, Theme.Muted); string k2 = Config.Grouped(cfg.PairingCode); float cw = 262, cx = L + PW - 20 - 68 - 10 - cw;
+            Wrap(tail ? "Install DeskFlip on it and sign in to Tailscale as " + Tail.Account + ". It finds this PC by itself, and you allow it here." : "Install DeskFlip on it and enter this pairing code, then allow it here. With Tailscale on both PCs you don't need the code, and distance doesn't matter.", R(L + 20, y + 16, PW - 40, 40), 13.5f, Theme.Text);
+            string k2 = Config.Grouped(cfg.PairingCode); const float cw = 250; float cx = L + PW - 20 - 68 - 8 - 92 - 8 - cw; Text_(tail ? "Without Tailscale" : "Pairing code", R(L + 20, y + 66, cx - L - 26, 34), 13, Theme.Muted);
             Box(R(cx, y + 65, cw, 36), Theme.Back, 9, Theme.Line); Text_(showCode ? k2 : "\u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022", R(cx, y + 65, cw, 36), 14, showCode ? Theme.Text : Theme.Muted, true, Mid);
-            Button(showCode ? "Hide" : "Show", R(L + PW - 88, y + 65, 68, 36), delegate { showCode = !showCode; }, false, true, "code");
+            Button(showCode ? "Hide" : "Show", R(cx + cw + 8, y + 65, 68, 36), delegate { showCode = !showCode; }, false, true, "code"); Button("New code", R(L + PW - 112, y + 65, 92, 36), delegate { eng.ChangeCode(); showCode = true; eng.Hud("New pairing code", "Connected PCs have it already. Any that are off need it typed in, unless they use Tailscale.", false); }, false, true, "newcode");
+            if (cfg.Blocked.Count > 0) { float bx = LinkAt(cfg.Blocked.Count == 1 ? "1 PC is blocked" : cfg.Blocked.Count + " PCs are blocked", L + 2, H - 42, delegate { }, "blk"); foreach (KeyValuePair<string, string> b in new Dictionary<string, string>(cfg.Blocked)) { string k = b.Key; if (bx > W - 200) break; bx = LinkAt("Unblock " + b.Value, bx, H - 42, delegate { eng.Trust.Unblock(k); }, "un" + k); } }
         }
+        void OnePc(float y)
+        {
+            Friend f = eng.Trust.Of(one); string key = one, n = f.Name; Peer p = eng.Net.Find(n); if (p != null && p.Id != key) p = null; LinkAt("\u2190  All PCs", L, y - 14, delegate { one = ""; Settle = true; }, "allpcs"); y += 26; Color c = p != null ? Theme.Pc(n) : Theme.Faint;
+            Box(R(L, y, 52, 52), Theme.Mix(Theme.Panel, c, .20), 15); Glyph("pc", L + 14, y + 14, 24, c); Text_(n, R(L + 70, y, 360, 30), 20, Theme.Text, true); Text_((p == null ? "Not connected" : p.Tail ? "Connected over Tailscale" : "Connected on this network") + (p != null && p.App != "" ? ", version " + p.App : ""), R(L + 70, y + 28, 400, 22), 13, Theme.Muted);
+            Button("Remove", R(L + PW - 90, y + 8, 90, 36), delegate { if (sure != key) { sure = key; return; } sure = ""; eng.RemovePc(key, n); one = ""; }, false, true, "rm"); if (sure == key) Text_("Press again: it's cut off from all your PCs", R(L + PW - 400, y + 8, 298, 36), 13, Theme.Warn, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 76;
+            float w = (PW - 20) / 2, b = L + w + 20; const float h = 58; Label_("What " + n + " may do on this PC", L, y); y += 28; Surface(R(L, y, w, 3 * h)); Surface(R(b, y, w, 3 * h));
+            Action<float, float, string, string, char, bool> sw = delegate(float x, float yy, string t, string d, char k, bool first) { bool on = f.Deny.IndexOf(k) < 0; Switch_(R(x, yy, w, h), t, d, on, first, delegate { eng.Trust.Set(key, k, !on); }); };
+            sw(L, y, "Use the keyboard and mouse", "Includes unlocking it", May.Control, true); sw(L, y + h, "See windows and screens", "And open programs, if it has control", May.Windows, false); sw(L, y + 2 * h, "Exchange files", "Both ways", May.Files, false);
+            sw(b, y, "Read this PC's clipboard", "Gets what you copy here", May.ReadClip, true); sw(b, y + h, "Put things on this clipboard", "What you copy there can be pasted here", May.WriteClip, false); sw(b, y + 2 * h, "Hear this PC", "Play its sound over there", May.Hear, false);
+            y += 3 * h + 24; Label_("Here", L, y); y += 28; Surface(R(L, y, PW, h)); Switch_(R(L, y, PW, h), "Play " + n + "'s sound on this PC", p == null ? "Starts when it connects" : "Turn its own speakers down if you hear everything twice", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
+        }
+        string sure = "";
 
         // ---- Settings
 
@@ -548,7 +577,7 @@ namespace DeskFlip
             if (error != "") { if (!askCode && error.StartsWith("Without")) { askCode = true; code.Visible = true; } Invalidate(); return; }
             Config r = old ?? new Config();
             r.Name = n; r.PairingCode = c != "" ? c : Config.NormalizeCode(Config.NewPairingCode()); r.KeyboardHere = keyboard;
-            if (r.Scenes.Count == 0) r.Scenes[1] = n;
+            if (r.Scenes.Count == 0) r.Scenes[1] = n; r.IdentityKey = r.IdentityKey == "" ? Identity.Create(2048) : r.IdentityKey;
             r.Save(); Result = r; DialogResult = DialogResult.OK;
         }
     }

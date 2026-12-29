@@ -10,7 +10,7 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16; }
+    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16, SigningIn = 32; }
 
     partial class Engine
     {
@@ -31,6 +31,7 @@ namespace DeskFlip
         {
             int was = p.State; p.State = s;
             if ((s & PcState.Asleep) != 0) { p.Close(); return; }
+            if ((s & PcState.SigningIn) != 0) signing[p.Name] = DateTime.UtcNow;
             if ((s & PcState.Locked) == 0) p.Hinted = false; else if ((was & PcState.Locked) == 0) { if (Same(focus, p.Name)) Arrive(p); else if (layout.Shows(p.Name)) Hint(p); }
             if (Cfg.KeyboardHere && (was & PcState.Dark) != 0 && (s & PcState.Dark) == 0) Post(delegate { BringBack(p.Name); });
             if (PeersChanged != null) PeersChanged();
@@ -81,6 +82,7 @@ namespace DeskFlip
 #endif
                 try
                 {
+                    Watched();
                     if (!Cfg.KeyboardHere) continue;
                     bool was = here; here = IdleSeconds(InputHook) < 60 && (mine & PcState.Locked) == 0;
                     // One desk, one idle timer: while someone's working on any of these PCs, none of them nods off.
@@ -103,17 +105,18 @@ namespace DeskFlip
             foreach (string pc in owners)
             {
                 if (pc == "" || Same(pc, Cfg.Name)) continue;
-                Peer p = Net.Find(pc); bool dark = p != null && (p.State & PcState.Dark) != 0; DateTime t;
+                Peer p = Net.Find(pc); bool dark = p != null && (p.State & PcState.Dark) != 0; DateTime t, t2;
                 if (p != null && !dark) { gone.Remove(pc); continue; }
                 if (!gone.TryGetValue(pc, out t)) { gone[pc] = t = DateTime.UtcNow; }
                 // Nobody's here to notice. Let the monitors rest, and sort it out when someone comes back.
                 if (!here) continue;
                 // It may only be restarting, or lighting its screens after a switch.
-                double wait = p == null ? 8 : 6; if (asleep.ContainsKey(pc)) wait = 0;
+                double wait = p == null ? signing.TryGetValue(pc, out t2) && (DateTime.UtcNow - t2).TotalSeconds < 90 ? 75 : 8 : 6; if (asleep.ContainsKey(pc)) wait = 0;
                 if ((DateTime.UtcNow - t).TotalSeconds < wait || sceneTick != 0 && unchecked(Environment.TickCount - sceneTick) < 8000 && !asleep.ContainsKey(pc)) continue;
                 gone.Remove(pc); string name = pc; bool away = p == null; Post(delegate { GiveUp(name, away, justBack); });
             }
         }
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> signing = new System.Collections.Concurrent.ConcurrentDictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> asleep = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
 
         bool WiredTo(string pc, int slot)

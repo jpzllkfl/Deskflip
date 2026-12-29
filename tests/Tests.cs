@@ -24,7 +24,7 @@ namespace DeskFlip { static class U {
   T("wires",Wire.Join(Wire.Parse("A:15 | :17 | x"))=="A:15 | :17");
   var ml=new List<Mon>{new Mon{Serial=""},new Mon{Serial=""}}; var r=Layout.MatchSlots(ml,new List<Slot>{new Slot{Serial="A"},new Slot{Serial="B"}}); T("order fallback",r[0]==0&&r[1]==1);
   T("safe paths", ClipShare.SafeRelative("..\\x")==null && ClipShare.SafeRelative("a\\..\\b")==null && ClipShare.SafeRelative("C:\\x")==null && ClipShare.SafeRelative("\\x")==null && ClipShare.SafeRelative("a/b.txt")=="a\\b.txt" && ClipShare.SafeRelative("x:stream")==null);
-  Codec(); TailT(); Upd(); Wake(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
+  Codec(); TailT(); Upd(); Wake(); TrustT(); Signs(); SoundT(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
   static unsafe void Codec(){ var rnd=new Random(3); bool ok=true; for(int t=0;t<4000&&ok;t++){ int st=rnd.Next(1,300),h=rnd.Next(1,40),w=rnd.Next(1,st+1),x=rnd.Next(0,st-w+1); var a=new uint[st*h]; int mode=rnd.Next(4); for(int i=0;i<a.Length;i++) a[i]=0xFF000000u|(uint)(mode==0?rnd.Next(1<<24):mode==1?7:mode==2?(rnd.Next(9)==0?rnd.Next(1<<24):(i>0?(int)(a[i-1]&0xFFFFFF):0)):(i>=st&&rnd.Next(9)!=0?(int)(a[i-st]&0xFFFFFF):rnd.Next(5)));
      var b=new uint[st*h]; var buf=new byte[Pixels.Bound(w,h)]; fixed(uint* p=a) fixed(uint* q=b){ int n=Pixels.Encode(p,st,x,0,w,h,buf); Pixels.Decode(buf,0,n,q,st,x,0,w,h); for(int r=0;r<h;r++) for(int c=0;c<w;c++) if(p[r*st+x+c]!=q[r*st+x+c]) ok=false; } }
    T("codec round trip x4000",ok);
@@ -34,6 +34,25 @@ namespace DeskFlip { static class U {
   static void TailT(){
    Func<string,object> P=Json.Parse; object o=P("{\"a\":[1,2.5,-3e2,true,false,null,\"x\\u0041\\n\\\"\"],\"b\":{\"c\":\"d\"}}"); T("json",Json.List(o,"a").Count==7&&(string)Json.List(o,"a")[6]=="xA\n\"");
    int odd=0; var rn=new Random(5); string g="{\"a\":[1,{\"b\":\"c\"}],\"d\":true}"; for(int i=0;i<20000;i++){ var z=new StringBuilder(g); z[rn.Next(z.Length)]=(char)rn.Next(32,126); string q=z.ToString().Substring(0,rn.Next(1,z.Length)); try{P(q);}catch(StackOverflowException){odd++;}catch(Exception){} } T("json junk",odd==0);
+  }
+  static void TrustT(){
+   string a=Identity.Create(2048),b=Identity.Create(2048),pa=Identity.Public(a),pb=Identity.Public(b); byte[] m={1,2,3}; byte[] g=Identity.Sign(a,m);
+   T("identity",Identity.Check(pa,m,g)&&!Identity.Check(pb,m,g)&&!Identity.Check(pa,new byte[]{1,2,4},g)&&!Identity.Check(a,m,g)&&pa.IndexOf("<D>")<0);
+   T("short keys refused",!Identity.Check(Identity.Public(Identity.Create(1024)),m,Identity.Sign(Identity.Create(1024),m)));
+   T("same six digits both ways",Identity.Compare(Identity.Id(pa),Identity.Id(pb))==Identity.Compare(Identity.Id(pb),Identity.Id(pa))&&Identity.Compare("x","y").Length==7);
+   var p=Pair("AAAAABBBBBCCCCCDDDDD","AAAAABBBBBCCCCCDDDDD"); var q=Pair("AAAAABBBBBCCCCCDDDDD","AAAAABBBBBCCCCCDDDDD"); byte[] d=Trust.Claim(p[0].Binding,true),l=Trust.Claim(p[1].Binding,true);
+   T("proof tied to one connection and one direction",SecureChannel.SameBytes(d,l)&&!SecureChannel.SameBytes(d,Trust.Claim(q[0].Binding,true))&&!SecureChannel.SameBytes(d,Trust.Claim(p[0].Binding,false)));
+  }
+  static void Signs(){
+   string k=Identity.Create(3072),o=Identity.Create(3072),sha=new string('a',64); byte[] g=Identity.Sign(k,Signing.Statement("9.0.0",sha)); string pub=Identity.Public(k);
+   T("release signature",Identity.Check(pub,Signing.Statement("9.0.0",sha),g)&&!Identity.Check(pub,Signing.Statement("9.0.1",sha),g)&&!Identity.Check(pub,Signing.Statement("9.0.0",new string('b',64)),g)&&!Identity.Check(Identity.Public(o),Signing.Statement("9.0.0",sha),g));
+   string c=Config.NewPairingCode(),f=Signing.Backup(k,c); bool wrong=false,bent=false; try{Signing.Restore(f,Config.NewPairingCode());}catch(IOException){wrong=true;} try{Signing.Restore("hello",c);}catch(IOException){bent=true;}
+   T("key backup",Signing.Restore(f,c.ToLower())==k&&wrong&&bent&&f.IndexOf("Modulus")<0);
+  }
+  static void SoundT(){
+   var x=new Sound(null); double err=0,pow=0; int n=0; for(int t=0;t<100;t++){ var s=new short[Sound.Step*2]; for(int i=0;i<Sound.Step;i++){ double w=(t*Sound.Step+i)/(double)Sound.Rate; s[i*2]=(short)(9000*Math.Sin(w*2*Math.PI*440)); s[i*2+1]=(short)(6000*Math.Sin(w*2*Math.PI*3000)); } byte[] b=x.Squeeze(s); short[] r=Sound.Expand(b); n=b.Length; if(r.Length!=s.Length){err=1e9;break;} if(t>2) for(int i=0;i<s.Length;i++){ double e=s[i]-r[i]; err+=e*e; pow+=(double)s[i]*s[i]; } }
+   double db=10*Math.Log10(pow/err); T("sound squeezed to "+n+" of "+Sound.Step*4+" bytes, "+db.ToString("0")+" dB clean",db>20&&n<Sound.Step*4/3);
+   int crash=0; var rn=new Random(9); for(int i=0;i<5000;i++){ var j=new byte[rn.Next(0,200)]; rn.NextBytes(j); try{Sound.Expand(j);}catch{crash++;} } T("junk sound",crash==0);
   }
   static void Wake(){
    var m=Engine.MagicPacket("001122AABBCC"); T("wake packet",m.Length==102&&m[0]==255&&m[5]==255&&m[6]==0&&m[8]==0x22&&m[101]==0xCC&&Engine.MagicPacket("zz")==null&&Engine.MagicPacket("00112233445G")==null);

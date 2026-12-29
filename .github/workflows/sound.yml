@@ -1,0 +1,29 @@
+# Build machines have no speakers, so this installs a virtual sound cable first.
+name: Sound
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Sound.cs', 'tests/SoundTest.cs', '.github/workflows/sound.yml']
+permissions:
+  contents: read
+jobs:
+  sound:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add a sound device
+        shell: pwsh
+        run: |
+          Start-Service audiosrv
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile cable.zip; Expand-Archive cable.zip cable
+          $cert = (Get-AuthenticodeSignature (Get-ChildItem cable/*.cat | Select-Object -First 1)).SignerCertificate; $cert.Subject
+          $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine'); $store.Open('ReadWrite'); $store.Add($cert); $store.Close()
+          Start-Process cable/VBCABLE_Setup_x64.exe '-i', '-h' -Wait; Start-Sleep 5; Restart-Service audiosrv -Force; Start-Sleep 5
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+      - name: Play a tone and record it
+        shell: cmd
+        run: |
+          mkdir out
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /platform:x64 /target:exe /main:DeskFlip.SoundTest /out:out\SoundTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll src\*.cs tests\SoundTest.cs || exit /b 1
+          out\SoundTest.exe
