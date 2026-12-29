@@ -24,7 +24,7 @@ namespace DeskFlip { static class U {
   T("wires",Wire.Join(Wire.Parse("A:15 | :17 | x"))=="A:15 | :17");
   var ml=new List<Mon>{new Mon{Serial=""},new Mon{Serial=""}}; var r=Layout.MatchSlots(ml,new List<Slot>{new Slot{Serial="A"},new Slot{Serial="B"}}); T("order fallback",r[0]==0&&r[1]==1);
   T("safe paths", ClipShare.SafeRelative("..\\x")==null && ClipShare.SafeRelative("a\\..\\b")==null && ClipShare.SafeRelative("C:\\x")==null && ClipShare.SafeRelative("\\x")==null && ClipShare.SafeRelative("a/b.txt")=="a\\b.txt" && ClipShare.SafeRelative("x:stream")==null);
-  Codec(); TailT(); Upd(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
+  Codec(); TailT(); Upd(); Wake(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
   static unsafe void Codec(){ var rnd=new Random(3); bool ok=true; for(int t=0;t<4000&&ok;t++){ int st=rnd.Next(1,300),h=rnd.Next(1,40),w=rnd.Next(1,st+1),x=rnd.Next(0,st-w+1); var a=new uint[st*h]; int mode=rnd.Next(4); for(int i=0;i<a.Length;i++) a[i]=0xFF000000u|(uint)(mode==0?rnd.Next(1<<24):mode==1?7:mode==2?(rnd.Next(9)==0?rnd.Next(1<<24):(i>0?(int)(a[i-1]&0xFFFFFF):0)):(i>=st&&rnd.Next(9)!=0?(int)(a[i-st]&0xFFFFFF):rnd.Next(5)));
      var b=new uint[st*h]; var buf=new byte[Pixels.Bound(w,h)]; fixed(uint* p=a) fixed(uint* q=b){ int n=Pixels.Encode(p,st,x,0,w,h,buf); Pixels.Decode(buf,0,n,q,st,x,0,w,h); for(int r=0;r<h;r++) for(int c=0;c<w;c++) if(p[r*st+x+c]!=q[r*st+x+c]) ok=false; } }
    T("codec round trip x4000",ok);
@@ -34,6 +34,11 @@ namespace DeskFlip { static class U {
   static void TailT(){
    Func<string,object> P=Json.Parse; object o=P("{\"a\":[1,2.5,-3e2,true,false,null,\"x\\u0041\\n\\\"\"],\"b\":{\"c\":\"d\"}}"); T("json",Json.List(o,"a").Count==7&&(string)Json.List(o,"a")[6]=="xA\n\"");
    int odd=0; var rn=new Random(5); string g="{\"a\":[1,{\"b\":\"c\"}],\"d\":true}"; for(int i=0;i<20000;i++){ var z=new StringBuilder(g); z[rn.Next(z.Length)]=(char)rn.Next(32,126); string q=z.ToString().Substring(0,rn.Next(1,z.Length)); try{P(q);}catch(StackOverflowException){odd++;}catch(Exception){} } T("json junk",odd==0);
+  }
+  static void Wake(){
+   var m=Engine.MagicPacket("001122AABBCC"); T("wake packet",m.Length==102&&m[0]==255&&m[5]==255&&m[6]==0&&m[8]==0x22&&m[101]==0xCC&&Engine.MagicPacket("zz")==null&&Engine.MagicPacket("00112233445G")==null);
+   Console.WriteLine("     this PC's cards: "+Engine.MyMacs().Split(',').Length+", "+(Engine.MyMacs()!=""));
+   using(var u=new UdpClient(new IPEndPoint(IPAddress.Any,9))){ u.Client.ReceiveTimeout=3000; Engine.Magic("001122AABBCC"); bool got=false; try{ var from=new IPEndPoint(IPAddress.Any,0); got=SecureChannel.SameBytes(u.Receive(ref from),m); }catch(SocketException){} T("wake packet goes out on the network",got||Environment.OSVersion.Platform==PlatformID.Unix); }
   }
   static void Upd(){
    T("versions",Updater.Number("v4.1.0")>Updater.Number("4.0.9")&&Updater.Number("v5")==new Version(5,0,0)&&Updater.Number("nightly")==null&&Updater.Number("v4.10")>Updater.Number("4.9.9"));

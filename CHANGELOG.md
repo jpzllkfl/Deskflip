@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.0
+
+- **When a PC sleeps, drops off or its screen goes dark, its monitor comes back to a PC you can use**, and so does the mouse. When it returns within a minute or two, its screen goes back too.
+- If a monitor changes input by itself or with its own button, DeskFlip follows it.
+- PCs on one desk stay awake together while you're using any of them. You can turn this off.
+- A sleeping PC can be woken from the dock, or by switching to it. The PC has to support Wake on LAN.
+- **Unlock from other PCs**, off until you turn it on in the settings of the PC you want to unlock. Switch to a locked PC and type its password. It also works for administrator prompts, and for far PCs whose screen you've opened.
+- Ctrl+Alt+End sends Ctrl+Alt+Del to the PC you're using.
+
 ## 4.0.1
 
 - Teams, Terminal and other programs that draw their own title bar can be moved by it.

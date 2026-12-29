@@ -59,15 +59,23 @@ To remove it, run `Uninstall.cmd`.
 | `0` | Desk view |
 | `Home` | All screens to the PC with the keyboard |
 | `Page Up`, `Page Down` | Next PC on the left or right monitor |
+| `End` | Ctrl+Alt+Del on the PC you're using |
 | `Enter` | Send the active window to the other PC's screen, or back |
 | Drag with the mouse | Move a window from another PC, from anywhere in it |
 
 ![Settings](docs/images/settings.png)
 
+## Sleep and lock screens
+
+- **While you're using any PC on the desk, the others stay awake.** Turn off **Keep my PCs awake together** if you'd rather they didn't. It doesn't stop a PC from locking.
+- **If a PC goes dark anyway**, its monitor and your mouse go back to a PC that's on. Click the sleeping one in the dock, or switch to it, to wake it. That needs Wake on LAN turned on in that PC's BIOS and network card, and usually a wired connection.
+- **To unlock a PC from the shared keyboard**, turn on **Unlock from other PCs** in the settings of the PC you want to unlock. Then switch to it and type the password. DeskFlip has already sent it Ctrl+Alt+Del. This also covers administrator prompts.
+- The real `Ctrl+Alt+Del` always goes to the PC the keyboard is plugged into. Windows doesn't let any program change that. `Ctrl+Alt+End` is the one for the PC you're using.
+
 ## Limits
 
-- **Lock screens, sign-in screens and administrator prompts on another PC can't be controlled.** Windows keeps normal programs out of them. A PC you want to reach has to be on, awake, signed in and unlocked.
-- `Ctrl+Alt+Del` always goes to the PC the keyboard is plugged into.
+- After a restart, someone has to sign in at the PC itself once. DeskFlip starts when they do.
+- Without **Unlock from other PCs**, another PC's lock screen and administrator prompts can't be controlled.
 - Protected video, such as Netflix in some browsers, shows black in a window from another PC.
 - Sound stays on the PC that makes it.
 - Files are limited to 2 GB per drag by default. `max_file_mb` in the settings file changes it.
@@ -77,6 +85,7 @@ To remove it, run `Uninstall.cmd`.
 - Everything between PCs is encrypted with AES-256 and authenticated with HMAC-SHA256, using fresh keys for each connection.
 - **Paired PCs trust each other completely.** Anyone with your pairing code on your network can control those PCs, so treat it like a password.
 - Over Tailscale, DeskFlip accepts only your own account's devices. Shared, tagged and other people's devices are refused. Anyone who gets into your Tailscale account could reach your PCs, so use two-factor sign-in there.
+- **Unlock from other PCs** is off until you turn it on. It adds a Windows service that runs as the system account, because Windows lets nothing less type on a lock screen, and it allows services to send Ctrl+Alt+Del. The service accepts input only from DeskFlip itself, running as administrator from Program Files, and only while a lock screen or prompt is showing. Passwords are passed along, never stored or logged. Turning it off removes all of it. With it on, any PC you've paired can approve administrator prompts on that PC.
 - Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. You can turn off automatic updates in Settings.
 - DeskFlip never logs keystrokes or clipboard contents. It contacts GitHub to check for updates, and nothing else outside your own PCs.
 - Security software may flag it, because sharing a keyboard uses the same Windows feature a keylogger would. All the source is here.
@@ -92,6 +101,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | A monitor jumps back | Turn off automatic input switching in the monitor's menu. |
 | The PCs don't see each other | Check that they run the same version. On a local network, a VPN on either PC may block local traffic. |
 | A Tailscale PC doesn't appear | Check that both PCs are signed in to the same account and that neither is a tagged device. |
+| A PC won't wake | Turn on Wake on LAN in its BIOS and in its network card's settings. |
 | Windows bunch up on one screen | The monitor disappears from Windows when it switches away. An HDMI dummy plug fixes that. |
 
 Settings, Monitors, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.

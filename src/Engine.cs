@@ -565,7 +565,7 @@ namespace DeskFlip
             }
             else
             {
-                Peer to = Net.Find(f); if (to != null && (to.State & PcState.Locked) != 0) Hint(to);
+                if (!Same(old, f)) Arrive(Net.Find(f));
                 if (Cfg.KeyboardHere && Cfg.ShareInput)
                 {
                     if (!Same(old, f)) { Peer o = Net.Find(old); if (o != null) o.Send(new Packet(Msg.Release)); }
@@ -816,7 +816,7 @@ namespace DeskFlip
             {
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
                     if (!p.KeyboardHere || !Cfg.ShareInput || Cfg.KeyboardHere) return;
-                    controller = p;
+                    controller = p; if (t == Msg.Button || t == Msg.Key) Knock(t == Msg.Button);
                     if (t == Msg.Move) { int dx = r.ReadInt32(), dy = r.ReadInt32(); MoveFromPeer(p, dx, dy); }
                     else if (t == Msg.Key) { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (r.BaseStream.Position < r.BaseStream.Length) Injector.MatchLocks(r.ReadByte()); Injector.Key(vk, sc, ext, up); }
                     else if (t == Msg.Button) { uint f = r.ReadUInt32(); Injector.Button(f, r.ReadUInt32()); }
@@ -828,7 +828,7 @@ namespace DeskFlip
                     // Counts as someone using this PC, for as long as the desk is in use. It never unlocks anything.
                     if (!Cfg.KeepAwake) return;
                     Native.SetThreadExecutionState(3); if ((mine & PcState.Dark) != 0) Injector.Nudge(); return;
-                case Msg.Sas: if (Cfg.ShareInput && (IsNear(p) || Cfg.ShareWindows)) Secure.CtrlAltDel(); return;
+                case Msg.Sas: if (Cfg.ShareInput && (IsNear(p) || Cfg.ShareWindows)) { knocked = Environment.TickCount; Secure.CtrlAltDel(); } return;
                 case Msg.Scene: Post(delegate { OnScene(r); }); return;
                 case Msg.Focus:
                     Injector.LeftLost = false;

@@ -242,7 +242,11 @@ namespace DeskFlip
             int n = Marshal.SizeOf(typeof(Native.INPUT)); byte[] b = new byte[n]; GCHandle g = GCHandle.Alloc(b, GCHandleType.Pinned); try { Marshal.StructureToPtr(i, g.AddrOfPinnedObject(), false); } finally { g.Free(); }
             return Write(delegate(BinaryWriter w) { w.Write(OpInput); w.Write(b); });
         }
+#if SIM
+        public static bool CtrlAltDel() { Log.Write("CTRL+ALT+DEL"); return true; }
+#else
         public static bool CtrlAltDel() { return Write(delegate(BinaryWriter w) { w.Write(OpSas); }); }
+#endif
         public static bool Frame(int x, int y, int cw, int ch, IntPtr to)
         {
             lock (framing)

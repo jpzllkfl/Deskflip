@@ -14,6 +14,18 @@ Monitors accept commands over the video cable (DDC/CI). Command `0x60` selects t
 
 The keyboard PC uses low-level Windows hooks. While you're on another PC, events are held back locally and sent there, where `SendInput` replays them. DeskFlip runs as administrator so this works in administrator windows too.
 
+## Lock screens
+
+Windows shows lock screens and administrator prompts on a separate desktop that ordinary programs can't see or type into, even as administrator. Only the system account can. **Unlock from other PCs** installs a service that starts a helper under that account on the visible desktop. The app hands its input to the helper only while such a screen is up, and the helper drops anything that arrives afterwards, so the end of a password can't land in a document. Ctrl+Alt+Del is sent with `SendSAS`, the call Windows provides for this.
+
+Each side checks that the other end of the pipe is this same program file in Program Files, and the pipe admits only programs running as administrator.
+
+## Sleep
+
+Each PC tells the others when it's about to sleep, when its screens go dark and when it locks. The keyboard PC decides who owns a monitor. When an owner stops answering for 8 seconds, or says it's going to sleep, its monitors go to a PC that's still there. DeskFlip remembers the layout and restores it if the PC returns within 90 seconds and nothing else has been switched.
+
+Every five seconds the keyboard PC also asks each monitor which input it's showing. It believes the answer only from a monitor that has answered correctly since the last switch, because some monitors always name the input of whoever is asking.
+
 ## Windows from another PC
 
 The PC running the program captures the window with `PrintWindow`, compares it in tiles with the last picture, and sends the tiles that changed. The other PC shows them in an ordinary window with a native frame, so snapping and the taskbar work.
@@ -59,6 +71,8 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Monitors.cs` | Talking to monitors |
 | `Input.cs` | Capturing and replaying keyboard and mouse |
 | `Link.cs` | Discovery, encryption, connections, message types |
+| `Power.cs` | Sleep, waking, handing monitors back, locking |
+| `Secure.cs` | The service and helper for lock screens |
 | `Tail.cs` | Finding PCs on Tailscale |
 | `Share.cs` | Capturing and sending windows and screens |
 | `Portal.cs` | Showing windows from other PCs |

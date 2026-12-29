@@ -11,3 +11,4 @@ $log = "$pwd\unlock.txt"; $p = Start-Process "$d\UnlockTest.exe" "`"$log`"" -Pas
 if (-not $p.WaitForExit(150000)) { $p.Kill(); 'It hung' }
 Get-Content $log; Get-EventLog Application -Source DeskFlipUnlock -Newest 5 -ErrorAction SilentlyContinue | Format-List Message
 if ((Get-Content $log -Raw) -notmatch 'Unlocking works') { exit 1 }
+exit 0

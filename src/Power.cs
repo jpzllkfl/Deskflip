@@ -31,14 +31,29 @@ namespace DeskFlip
         {
             int was = p.State; p.State = s;
             if ((s & PcState.Asleep) != 0) { p.Close(); return; }
-            if ((s & PcState.Locked) == 0) p.Hinted = false; else if ((was & PcState.Locked) == 0 && layout.Shows(p.Name)) Hint(p);
+            if ((s & PcState.Locked) == 0) p.Hinted = false; else if ((was & PcState.Locked) == 0) { if (Same(focus, p.Name)) Arrive(p); else if (layout.Shows(p.Name)) Hint(p); }
             if (Cfg.KeyboardHere && (was & PcState.Dark) != 0 && (s & PcState.Dark) == 0) Post(delegate { BringBack(p.Name); });
             if (PeersChanged != null) PeersChanged();
+        }
+        // The keyboard has just moved to a locked PC: have its password box up by the time anyone types.
+        void Arrive(Peer p)
+        {
+            if (p == null || !Cfg.KeyboardHere || (p.State & PcState.Locked) == 0) return;
+            if ((p.State & PcState.CanUnlock) == 0) { Hint(p); return; }
+            // A PC that's lighting its screens needs a moment before it listens.
+            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep((p.State & PcState.Dark) != 0 ? 1500 : 500); if (Same(focus, p.Name) && (p.State & PcState.Locked) != 0) p.Send(new Packet(Msg.Sas)); });
+        }
+        // On the locked PC itself. Windows puts the password box away after half a minute; a click brings it back.
+        int knocked = Environment.TickCount - 60000;
+        void Knock(bool click)
+        {
+            if ((mine & PcState.Locked) == 0) return; int now = Environment.TickCount; bool quiet = unchecked(now - knocked) > 25000; knocked = now;
+            if (click && quiet && Secure.On) Secure.CtrlAltDel();
         }
         void Hint(Peer p)
         {
             if (!Cfg.KeyboardHere || p.Hinted) return; p.Hinted = true;
-            Hud(p.Name + " is locked", (p.State & PcState.CanUnlock) != 0 ? "Press Ctrl+Alt+End there for Ctrl+Alt+Del, then type your password." : "To unlock it from here, turn on \"Unlock from other PCs\" in its settings.", false);
+            Hud(p.Name + " is locked", (p.State & PcState.CanUnlock) != 0 ? "Go to its screen and type your password. Ctrl+Alt+End is its Ctrl+Alt+Del." : "To unlock it from here, turn on \"Unlock from other PCs\" in its settings.", false);
         }
 
         // ---- the desk as a whole
@@ -61,6 +76,9 @@ namespace DeskFlip
             while (true)
             {
                 Thread.Sleep(1000); tick++;
+#if SIM
+                try { int f = int.Parse(File.ReadAllText(Path.Combine(Config.Dir, "state.txt"))); foreach (int b in new int[] { 2, 4, 8 }) Set(b, (f & b) != 0); } catch { }
+#endif
                 try
                 {
                     if (!Cfg.KeyboardHere) continue;
@@ -188,7 +206,7 @@ namespace DeskFlip
             byte[] m = new byte[6]; if (mac.Length != 12) return null; for (int i = 0; i < 6; i++) if (!byte.TryParse(mac.Substring(i * 2, 2), System.Globalization.NumberStyles.HexNumber, null, out m[i])) return null;
             byte[] b = new byte[102]; for (int i = 0; i < 6; i++) b[i] = 0xFF; for (int i = 0; i < 16; i++) Buffer.BlockCopy(m, 0, b, 6 + i * 6, 6); return b;
         }
-        static void Magic(string macs)
+        public static void Magic(string macs)
         {
             foreach (string mac in macs.Split(','))
             {
@@ -198,7 +216,11 @@ namespace DeskFlip
                     if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                     foreach (UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses)
                         if (a.Address.AddressFamily == AddressFamily.InterNetwork)
-                            try { using (UdpClient u = new UdpClient(new IPEndPoint(a.Address, 0))) { u.EnableBroadcast = true; u.Send(b, b.Length, new IPEndPoint(IPAddress.Broadcast, 9)); } } catch { }
+                            try { using (UdpClient u = new UdpClient(new IPEndPoint(a.Address, 0))) { 
+                            {
+                                u.EnableBroadcast = true; u.Send(b, b.Length, new IPEndPoint(IPAddress.Broadcast, 9));
+                                byte[] ip = a.Address.GetAddressBytes(), mask = a.IPv4Mask.GetAddressBytes(); if (mask[0] != 0) { for (int k = 0; k < 4; k++) ip[k] |= (byte)~mask[k]; u.Send(b, b.Length, new IPEndPoint(new IPAddress(ip), 9)); }
+                            } } catch { }
                 }
             }
         }
@@ -240,7 +262,8 @@ namespace DeskFlip
             ThreadPool.QueueUserWorkItem(delegate
             {
                 Thread.Sleep(o.Length > 0 && near ? 600 : 300); if (near) GoTo(pc, at, .5, .6);
-                Thread.Sleep(300); if ((p.State & PcState.CanUnlock) != 0) p.Send(new Packet(Msg.Sas)); else Hint(p);
+                Thread.Sleep(300); if (near && at >= 0 && Same(focus, pc) && (p.State & PcState.CanUnlock) != 0) return;      // sent on arrival
+                if ((p.State & PcState.CanUnlock) != 0) p.Send(new Packet(Msg.Sas)); else Hint(p);
             });
         }
     }
