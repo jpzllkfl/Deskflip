@@ -65,10 +65,17 @@ namespace DeskFlip
             lock (gate) { i.u.ki.dwFlags = 4; Send(i); i.u.ki.dwFlags = 4 | KEYUP; Send(i); }
         }
 
-        // Caps Lock (1) and Num Lock (2). Windows keeps a copy per thread that goes stale; a new thread starts with the truth.
+        // Caps Lock (1) and Num Lock (2). Windows keeps a copy for each thread, and only the active window's is sure to be right.
         public static byte Locks()
         {
-            byte l = 0; Thread t = new Thread(delegate() { if ((Native.GetKeyState(0x14) & 1) != 0) l |= 1; if ((Native.GetKeyState(0x90) & 1) != 0) l |= 2; }); t.Start(); t.Join(); return l;
+            byte l = 0;
+            Thread t = new Thread(delegate()
+            {
+                uint pid, me = Native.GetCurrentThreadId(), f = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid); bool on = f != 0 && Native.AttachThreadInput(me, f, true);
+                if ((Native.GetKeyState(0x14) & 1) != 0) l |= 1; if ((Native.GetKeyState(0x90) & 1) != 0) l |= 2;
+                if (on) Native.AttachThreadInput(me, f, false);
+            });
+            t.Start(); t.Join(); return l;
         }
         public static bool IsLock(uint vk) { return vk == 0x14 || vk == 0x90; }
         public static void MatchLocks(byte want)

@@ -129,6 +129,7 @@ namespace DeskFlip
         public Desk Desk;
         public Hands Hands;
         public Action UpdateAsked;
+        public IntPtr Placed;               // the last window put somewhere while it was open: it gets the keyboard afterwards
         public volatile bool Arranging;      // Desk view is open here, so don't take the focus from it
         public Action ShowPicker, Claimed, TwoKeyboards;
         int sceneTick; string sceneLabel = "";

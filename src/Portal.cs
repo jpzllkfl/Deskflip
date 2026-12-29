@@ -19,6 +19,7 @@ namespace DeskFlip
         readonly Dictionary<string, Rectangle> spots = new Dictionary<string, Rectangle>();     // where each window was last time
         readonly Dictionary<string, int> fills = new Dictionary<string, int>();
         public void Filling(string key, int slot) { lock (all) if (slot < 0) fills.Remove(key); else fills[key] = slot; }
+        public const int MovesItself = 102;
         public static int CursorId = 32512;
 
         public PortalHost(Engine e, Action<Action> onUi) { eng = e; ui = onUi; }
@@ -108,7 +109,7 @@ namespace DeskFlip
             StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
             FormBorderStyle = Popup ? FormBorderStyle.None : FormBorderStyle.Sizable;
-            ShowInTaskbar = !Popup; TopMost = Popup;
+            ShowInTaskbar = !Popup;      // popups are on top by style: setting TopMost would also take the keyboard
             SetTitle(s.Title);
             if (s.Icon.Length > 0) try { using (Bitmap b = new Bitmap(new MemoryStream(s.Icon))) Icon = System.Drawing.Icon.FromHandle(b.GetHicon()); } catch { }
             Hwnd = Handle;
@@ -161,7 +162,7 @@ namespace DeskFlip
             bool max = spec.Max || spec.Put.Full;
             if (max) { r.Inflate(-r.Width / 8, -r.Height / 8); }
             Go(r); if (max) WindowState = FormWindowState.Maximized;
-            if (!eng.Arranging) Front();
+            if (!eng.Arranging) Front(); else eng.Placed = Hwnd;
         }
         // Windows doesn't let a background program step forward just by asking.
         void Front() { WindowShare.Raise(Hwnd, true); Activate(); }
@@ -197,7 +198,7 @@ namespace DeskFlip
             if (Screen_ && !r.IsEmpty) { spec.Put = p; ShowScreen(r, p.Full); return; }
             if (r.IsEmpty) { if (!eng.Arranging) Activate(); return; }
             if (p.Full) { r.Inflate(-r.Width / 8, -r.Height / 8); Go(r); WindowState = FormWindowState.Maximized; } else Go(r);
-            if (eng.Arranging) Top_(); else Front();
+            if (eng.Arranging) { eng.Placed = Hwnd; Top_(); } else Front();
         }
 
         // Its own maximize button or keyboard shortcut was used over there: do it here instead.
@@ -219,7 +220,7 @@ namespace DeskFlip
             {
                 Portal par = host.Get(spec.Parent); if (par == null || par.IsDisposed) return;
                 Point o = par.PointToScreen(new Point(x, y)); Bounds = new Rectangle(o.X, o.Y, w, h);
-                if (!shown) { shown = true; Show(); TopMost = true; }
+                if (!shown) { shown = true; Show(); Native.SetWindowPos(Hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); }
                 return;
             }
             if (min != minBySource) { minBySource = min; if (min) WindowState = FormWindowState.Minimized; else if (Native.IsIconic(Hwnd)) Native.ShowWindowAsync(Hwnd, 9); }
@@ -342,6 +343,11 @@ namespace DeskFlip
 
         public void Hit(int x, int y, int code)
         {
+            if (code == PortalHost.MovesItself)
+            {
+                if (buttons == 0 || !Native.LeftIsDown && !Injector.LeftDown) return;
+                buttons = 0; waitingUp = false; Press(2, false); return;
+            }
             hit = code; hitAt = new Point(x, y);
             if (!waiting) return;
             waiting = false; Press(code, waitingDouble);
@@ -353,6 +359,8 @@ namespace DeskFlip
             Activate(); waitingUp = false;
             Point p = Spot();
             if (Popup || Screen_) { Btn(2, 0, true); return; }
+            // Ctrl+Alt and drag moves any window, from anywhere in it.
+            if (Native.GetKeyState(0x11) < 0 && Native.GetKeyState(0x12) < 0) { Press(2, false); return; }
             if (Near(p, hitAt)) { Press(hit, dbl); return; }
             waiting = true; waitingDouble = dbl; Capture = true;
             Send(Msg.WinAsk, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); });

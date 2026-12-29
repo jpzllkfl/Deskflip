@@ -2,6 +2,8 @@
 
 ## 4.0.1
 
+- Teams, Terminal and other programs that draw their own title bar can be moved by it.
+- Hold Ctrl+Alt and drag to move any window from another PC, from anywhere in it.
 - Typing in another PC's window always goes to that window, even if something else there steps in front.
 - Ctrl, Shift and Alt work with the first click, and with scrolling over a window that isn't in front.
 - Leaving with Alt+Tab no longer opens the other program's menu bar.

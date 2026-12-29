@@ -483,7 +483,7 @@ namespace DeskFlip
         {
             title = t; detail = d; warn = w; owners = w ? new string[0] : own;
             k = Math.Max(1f, screen.Height / 1080f);
-            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None; BackColor = Theme.Back; DoubleBuffered = true; Opacity = 0;
             left = (int)((26 + (owners.Length > 0 ? owners.Length * 44 + 14 : 0)) * k);
             using (Font a = Big()) using (Font b = Small())

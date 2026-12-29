@@ -60,6 +60,7 @@ To remove it, run `Uninstall.cmd`.
 | `Home` | All screens to the PC with the keyboard |
 | `Page Up`, `Page Down` | Next PC on the left or right monitor |
 | `Enter` | Send the active window to the other PC's screen, or back |
+| Drag with the mouse | Move a window from another PC, from anywhere in it |
 
 ![Settings](docs/images/settings.png)
 

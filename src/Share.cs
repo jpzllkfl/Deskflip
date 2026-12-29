@@ -172,7 +172,7 @@ namespace DeskFlip
                 if (lent) { Native.WINDOWPLACEMENT w = p.Was; w.flags = 4; bool max = w.showCmd == 3; w.showCmd = 4; Native.SetWindowPlacement(h, ref w); if (max) Native.ShowWindowAsync(h, 3); }
             }
             else Fit(h, to, put.Full);
-            if (raise) Raise(h, !eng.Arranging);
+            if (raise) { if (eng.Arranging) eng.Placed = h; Raise(h, !eng.Arranging); }
         }
 
         static void Fit(IntPtr h, Rectangle to, bool max)
@@ -346,7 +346,7 @@ namespace DeskFlip
                     int x = r.ReadInt32(), y = r.ReadInt32(); uint f = r.ReadUInt32(), d = r.ReadUInt32();
                     bool down = f == 2 || f == 8 || f == 32 || f == 128;
                     if (down && !s.Popup) { hovered = h; Raise(h, false); }
-                    Point at = Spot(s, x, y); Injector.MoveTo(at.X, at.Y); Injector.Button(f, d); break;
+                    Point at = Spot(s, x, y); Injector.MoveTo(at.X, at.Y); s.PressedAt = f == 2 && !s.Popup && !s.Screen ? Bounds(h) : Rectangle.Empty; Injector.Button(f, d); break;
                 }
                 case Msg.WinWheel: { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); break; }
                 case Msg.WinKey: { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (!up && !s.Screen) KeepFront(h);
@@ -387,12 +387,20 @@ namespace DeskFlip
             return Native.GetAncestor(f, 3) == Native.GetAncestor(h, 3) || Native.GetWindowThreadProcessId(f, out a) == Native.GetWindowThreadProcessId(h, out b);
         }
 
+        static int Ask(IntPtr h, Point at) { IntPtr r; return Native.SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr(((at.Y & 0xFFFF) << 16) | (at.X & 0xFFFF)), 2, 50, out r) != IntPtr.Zero ? (int)r.ToInt64() : 1; }
+
         // Tells the other side whether this spot is a title bar, a button or ordinary content.
         static void Hit(Peer p, IntPtr h, int x, int y, Point at)
         {
             if (IsScreen(h)) return;
-            IntPtr res; int code = 1;
-            if (Native.SendMessageTimeout(h, 0x84, IntPtr.Zero, new IntPtr(((at.Y & 0xFFFF) << 16) | (at.X & 0xFFFF)), 2, 50, out res) != IntPtr.Zero) code = (int)res.ToInt64();
+            int code = Ask(h, at);
+            // Teams, Terminal and others draw their own title bar in a window inside the window. The outer one calls it plain content.
+            for (IntPtr c = h; code == 1; )
+            {
+                Native.POINT q = new Native.POINT(); q.X = at.X; q.Y = at.Y; Native.ScreenToClient(c, ref q);
+                IntPtr n = Native.ChildWindowFromPointEx(c, q, 7); if (n == IntPtr.Zero || n == c) break;
+                c = n; if (Ask(c, at) == 2) code = 2;
+            }
             Packet k = new Packet(Msg.WinHit); k.W.Write(h.ToInt64()); k.W.Write(x); k.W.Write(y); k.W.Write(code); p.Send(k);
         }
 
@@ -540,6 +548,7 @@ namespace DeskFlip
         public volatile bool Dead, Full;
         public IntPtr Parent;
         public Rectangle Last;
+        public Rectangle PressedAt;      // where the window was when the button went down in it
         public Put Put = new Put(); public bool Grab, Max; public int Gx, Gy;
         readonly Engine eng; readonly WindowShare owner;
         volatile bool stop; Peer peer;
@@ -602,6 +611,15 @@ namespace DeskFlip
                         {
                             Native.ShowWindowAsync(Hwnd, 4); Send(Msg.WinState, delegate(BinaryWriter k) { k.Write((byte)1); }); Thread.Sleep(60); continue;
                         }
+                    }
+
+                    // Whatever we were told about that spot, the program has begun to move itself. Take over, so it moves where it's being looked at.
+                    Rectangle pa = PressedAt;
+                    if (!pa.IsEmpty && Injector.LeftDown && (WindowShare.MovingWindow() == Hwnd && b.Size == pa.Size || b.Location != pa.Location && b.Size == pa.Size))
+                    {
+                        PressedAt = Rectangle.Empty; Injector.Button(4, 0); for (int i = 0; i < 20 && WindowShare.MovingWindow() == Hwnd; i++) Thread.Sleep(5);
+                        Native.RECT f; if (Native.GetWindowRect(Hwnd, out f)) { Rectangle n = WindowShare.Bounds(Hwnd); Native.SetWindowPos(Hwnd, IntPtr.Zero, f.Left + pa.X - n.X, f.Top + pa.Y - n.Y, 0, 0, 0x4015); }
+                        Packet mv = new Packet(Msg.WinHit); mv.W.Write(Hwnd.ToInt64()); mv.W.Write(-1); mv.W.Write(-1); mv.W.Write(PortalHost.MovesItself); peer.Send(mv);
                     }
 
                     if (!min) Pace();

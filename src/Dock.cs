@@ -16,14 +16,14 @@ namespace DeskFlip
         // The sliver that shows where the dock is. Clicks go straight through it.
         class Tab : Form
         {
-            public Tab() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = Color.FromArgb(150, 156, 168); Opacity = .55; MinimumSize = new Size(1, 1); }
+            public Tab() { FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; BackColor = Color.FromArgb(150, 156, 168); Opacity = .55; MinimumSize = new Size(1, 1); }
             protected override bool ShowWithoutActivation { get { return true; } }
             protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x8; return c; } }
         }
 
         public Dock(Engine e, Tray t) : base(400, 80)
         {
-            eng = e; tray = t; Text = "DeskFlip dock"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; BackColor = Theme.Back;
+            eng = e; tray = t; Text = "DeskFlip dock"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Theme.Back;
             IntPtr h = Handle; watch.Interval = 50; watch.Tick += delegate { try { Look(); } catch (Exception x) { Log.Write("Dock: " + x.Message); } }; watch.Start();
             if (eng.Hands != null) eng.Hands.DockPc = At;
         }

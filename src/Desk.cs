@@ -177,10 +177,18 @@ namespace DeskFlip
             query = ""; scroll = 0; pick = 0; only = ""; showApps = false; ResetFocus();
             Bounds = a; W = a.Width / K; H = a.Height / K;
             desk.Refresh(true); desk.LoadApps();
+            eng.Placed = IntPtr.Zero; before = Native.GetForegroundWindow(); left = false;
             eng.Arranging = true; Show(); TopMost = true; Activate(); poll.Start(); Invalidate();
         }
-        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); eng.Arranging = Visible; if (!Visible) { poll.Stop(); CancelDrag(); ClearPics(); } }
-        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (Visible && !Dragging) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(250); try { BeginInvoke((Action)delegate { IntPtr f = Native.GetForegroundWindow(); if (!Visible || Dragging || f == Handle) return; if (eng.Portals.Of(f) != null || f == IntPtr.Zero) Activate(); else Hide(); }); } catch { } }); }
+        protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); eng.Arranging = Visible; if (!Visible) { poll.Stop(); CancelDrag(); ClearPics(); if (!left) GiveBack(); } }
+        // The keyboard goes to what was just placed, or else back to where it was.
+        IntPtr before; bool left;
+        void GiveBack()
+        {
+            IntPtr h = eng.Placed != IntPtr.Zero ? eng.Placed : before; eng.Placed = before = IntPtr.Zero;
+            if (h != IntPtr.Zero && h != Handle && Native.IsWindow(h) && Native.IsWindowVisible(h) && !Native.IsIconic(h)) WindowShare.Raise(h, true);
+        }
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (Visible && !Dragging) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(250); try { BeginInvoke((Action)delegate { IntPtr f = Native.GetForegroundWindow(); if (!Visible || Dragging || f == Handle) return; if (eng.Portals.Of(f) != null || f == IntPtr.Zero) Activate(); else { left = true; Hide(); } }); } catch { } }); }
 
         // ---- pictures, kept at the size they're drawn
 

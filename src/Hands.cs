@@ -289,7 +289,7 @@ namespace DeskFlip
         }
         HandForm(Stream p)
         {
-            to = new BinaryWriter(p, Encoding.UTF8); FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual; Size = new Size(120, 120); Opacity = 0.01; BackColor = Color.White; AllowDrop = true; AutoScaleMode = AutoScaleMode.None; MinimumSize = new Size(1, 1);
+            to = new BinaryWriter(p, Encoding.UTF8); FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Size = new Size(120, 120); Opacity = 0.01; BackColor = Color.White; AllowDrop = true; AutoScaleMode = AutoScaleMode.None; MinimumSize = new Size(1, 1);
             // Stays under the pointer, which doesn't wait, and never outstays its use.
             giveUp.Interval = 12; giveUp.Tick += delegate
             {

@@ -121,6 +121,8 @@ namespace DeskFlip
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         // Windows reports the physical button here, so mind people who've swapped them.
         public static bool LeftIsDown { get { return (GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) & 0x8000) != 0; } }
+        [DllImport("user32.dll")] public static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint f);
+        [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
         [DllImport("user32.dll")] public static extern short GetKeyState(int k);
         [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint cmd);
