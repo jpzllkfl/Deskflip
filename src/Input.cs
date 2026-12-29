@@ -65,7 +65,10 @@ namespace DeskFlip
             lock (gate) { i.u.ki.dwFlags = 4; Send(i); i.u.ki.dwFlags = 4 | KEYUP; Send(i); }
         }
 
+        // For the thread of the active window, which always knows.
+        public static byte MyLocks() { return (byte)((Native.GetKeyState(0x14) & 1) | (Native.GetKeyState(0x90) & 1) << 1); }
         // Caps Lock (1) and Num Lock (2). Windows keeps a copy for each thread, and only the active window's is sure to be right.
+        // Looking makes that window forget which keys are held, so only do it before any are.
         public static byte Locks()
         {
             byte l = 0;

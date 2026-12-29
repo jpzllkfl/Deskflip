@@ -30,7 +30,7 @@ namespace DeskFlip
                 Injector.MatchLocks(2); Thread.Sleep(100); T("locks read back", Injector.Locks() == 2);
                 Tap(0x41, 0x1E); Injector.MatchLocks(3); Thread.Sleep(100); T("Caps Lock turns on", Injector.Locks() == 3); Tap(0x41, 0x1E); Injector.MatchLocks(2); Thread.Sleep(100); Tap(0x41, 0x1E);
                 foreach (char c in "\u00E9\uD83D\uDE00") Injector.Char(c);
-                T("text arrives: " + Read(f1).Length + " characters", Until(delegate { return Read(f1) == "aAa\u00E9\uD83D\uDE00"; })); T("and nowhere else", Read(f2) == "");
+                bool all = Until(delegate { return Read(f1) == "aAa\u00E9\uD83D\uDE00"; }); T("text arrives, emoji too" + (all ? "" : ": " + Read(f1)), all); T("and nowhere else", Read(f2) == "");
                 HudCheck(h1);
             }
             finally { foreach (Process p in new Process[] { one, two }) try { p.Kill(); } catch { } }
@@ -45,7 +45,7 @@ namespace DeskFlip
         static void Box(string name, string file)
         {
             Form f = new Form(); f.Text = name; f.StartPosition = FormStartPosition.Manual; f.Bounds = new Rectangle(name == "one" ? 80 : 500, 300, 380, 200); TextBox t = new TextBox(); t.Dock = DockStyle.Fill; t.Multiline = true; f.Controls.Add(t);
-            File.WriteAllText(file, ""); t.TextChanged += delegate { File.WriteAllText(file, t.Text); }; f.Shown += delegate { File.WriteAllText(file + ".h", f.Handle.ToInt64().ToString()); }; Application.Run(f);
+            File.WriteAllText(file, ""); t.TextChanged += delegate { for (int i = 0; i < 50; i++) try { File.WriteAllText(file, t.Text); break; } catch (IOException) { Thread.Sleep(5); } }; f.Shown += delegate { File.WriteAllText(file + ".h", f.Handle.ToInt64().ToString()); }; Application.Run(f);
         }
     }
 }

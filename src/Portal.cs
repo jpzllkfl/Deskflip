@@ -445,7 +445,7 @@ namespace DeskFlip
         {
             if (Array.IndexOf(modKeys, (int)vk) >= 0) { if (up) modsThere.Remove((int)vk); else modsThere.Add((int)vk); }
             bool locks = matchLocks && !up && !Injector.IsLock(vk); if (locks) matchLocks = false;
-            Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); if (locks) w.Write(Injector.Locks()); });
+            Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); if (locks) w.Write(Injector.MyLocks()); });
         }
         // Ctrl, Shift or Alt may have gone down before this window was in front. Clicks, scrolls and keys should still have them.
         void Mods_()
