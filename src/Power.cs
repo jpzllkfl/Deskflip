@@ -234,6 +234,7 @@ namespace DeskFlip
                 if (Net.Find(pc) == null) Post(delegate { Back b; if (back.TryGetValue(pc, out b) && b.Asked) { back.Remove(pc); Hud(pc + " didn't wake up", "It may be off, or not set to wake over the network. Press its power button.", true); } });
             });
         }
+        public void WakeOnly(string pc) { Hud("Waking " + pc, "This can take a few seconds.", false); Wake(pc); }
         // Someone asked for a PC that isn't answering. True if there's a way to call it.
         bool WakeFor(string pc, string spec)
         {

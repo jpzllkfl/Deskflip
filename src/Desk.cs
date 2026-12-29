@@ -176,7 +176,7 @@ namespace DeskFlip
             slotHere = l.SlotAt(a.X + a.Width / 2, a.Y + a.Height / 2);
             query = ""; scroll = 0; pick = 0; only = ""; showApps = false; ResetFocus();
             Bounds = a; W = a.Width / K; H = a.Height / K;
-            desk.Refresh(true); desk.LoadApps();
+            Settle = true; desk.Refresh(true); desk.LoadApps();
             eng.Placed = IntPtr.Zero; before = Native.GetForegroundWindow(); left = false;
             eng.Arranging = true; Show(); TopMost = true; Activate(); poll.Start(); Invalidate();
         }
@@ -230,42 +230,38 @@ namespace DeskFlip
             Theme.Know(Everyone()); items.Clear();
             const float M = 44; float y = 34;
             // Search
-            RectangleF q = R(M, y, Math.Min(460, W * .36f), 46); Box(q, Theme.Panel, 12, query != "" ? (Color?)Theme.Muted : Theme.Line);
-            float tx = q.X + 18, qw = query == "" ? 0 : Measure(query, 17);
-            Text_(query == "" ? "Type to find a window or open an app" : query, R(tx, q.Y, q.Width - 30, 46), 17, query == "" ? Theme.Muted : Theme.Text);
+            RectangleF q = R(M, y, Math.Min(460, W * .36f), 46); Box(q, Theme.Panel, 13, query != "" ? (Color?)Theme.Muted : Theme.Line); Glyph("search", q.X + 16, q.Y + 15, 16, Theme.Muted);
+            float tx = q.X + 44, qw = query == "" ? 0 : Measure(query, 16);
+            Text_(query == "" ? "Type to find a window or open an app" : query, R(tx, q.Y, q.Width - 56, 46), 16, query == "" ? Theme.Muted : Theme.Text);
             if (query != "") Box(R(Math.Min(q.Right - 14, tx + qw - 1), q.Y + 13, 2, 20), Theme.Text, 1);
             // Layouts, settings, close
-            float x = W - M; Icon2("\u00D7", ref x, y, "close", Hide); Word("Settings", ref x, y, "settings", delegate { Hide(); tray.OpenMain(); }); x -= 8;
+            float x = W - M; Icon2("x", ref x, y, "close", Hide); Word("Settings", ref x, y, "settings", delegate { Hide(); tray.OpenMain(); }); x -= 8;
             List<KeyValuePair<int, string>> sc = eng.SceneList(); int slots = eng.CurrentLayout.Owners.Length;
             for (int i = sc.Count - 1; i >= 0 && x > q.Right + 100; i--)
             {
                 int n = sc[i].Key; string[] who = sc[i].Value.Split('|'); string[] o = new string[Math.Max(1, slots)]; for (int j = 0; j < o.Length; j++) o[j] = who[Math.Min(who.Length - 1, j)].Trim();
                 RectangleF r = R(x - 78, y, 78, 46); int st = Click_("sc" + n, r, delegate { Hide(); eng.Do(n); }, 12);
-                Box(r, st > 0 ? Theme.Raised : Theme.Panel, 12); Text_(n.ToString(), R(r.X + 12, r.Y, 16, 46), 14, Theme.Muted, true); Desk(R(r.X + 28, r.Y + 15, 38, 16), o); x -= 86;
+                Box(r, Glide("s" + n, Theme.Panel, Theme.Raised, st > 0), 13, Theme.Line); Text_(n.ToString(), R(r.X + 13, r.Y, 16, 46), 13, Theme.Faint, true); Desk(R(r.X + 29, r.Y + 16, 36, 14), o); x -= 86;
             }
             y += 46 + 28;
 
             // Monitors
             Layout l = eng.CurrentLayout; int count = l.Owners.Length; float avail = W - 2 * M;
-            float shelfMin = Math.Max(230, H * .3f), stageH = H - y - shelfMin - 60, gap = 26, asp = Aspect(l);
-            float mw = count == 0 ? 0 : Math.Min((avail - gap * (count - 1)) / count, (stageH - 46) * asp), mh = mw / asp;
+            float shelfMin = Math.Max(230, H * .3f), stageH = H - y - shelfMin - 70, gap = 34, asp = Aspect(l);
+            float mw = count == 0 ? 0 : Math.Min((avail - gap * (count - 1)) / count, (stageH - 56) * asp), mh = mw / asp;
             float x0 = (W - (mw * count + gap * (count - 1))) / 2; mons = new RectangleF[count];
             List<DeskWin> all = desk.Windows(); List<string> pcs = eng.PCs(), far = new List<string>(); foreach (Peer p in eng.Far()) far.Add(p.Name); pcs.AddRange(far);
             for (int i = 0; i < count; i++)
             {
-                RectangleF m = R(x0 + i * (mw + gap), y + 46, mw, mh); mons[i] = m; float cx = m.X; int slot = i;
-                foreach (string pc in pcs)
-                {
-                    string name = pc, on = eng.Portals.ScreenOn(i) ?? l.Owners[i]; bool sel = Theme.Same(pc, on); float cw = Measure(pc, 14, true) + 30; RectangleF c = R(cx, y, cw, 34);
-                    int st = Click_("own" + i + pc, c, delegate { if (sel) return; if (eng.IsFar(name) || slot == slotHere || eng.Portals.ScreenOn(slot) != null) Hide(); eng.ShowPc(name, slot); }, 10);
-                    Box(c, sel ? Theme.Mix(Theme.Panel, Theme.Pc(pc), .32) : st > 0 ? Theme.Raised : Theme.Panel, 10, sel ? (Color?)Theme.Pc(pc) : null, 1.5f); Text_(pc, c, 14, sel ? Theme.Text : Theme.Muted, true, Mid); cx += cw + 8; if (cx > m.Right - 40) break;
-                }
+                RectangleF m = R(x0 + i * (mw + gap), y + 56, mw, mh); mons[i] = m; float cx = m.X; int slot = i;
+                string on = eng.Portals.ScreenOn(i) ?? l.Owners[i]; float sw = 0; foreach (string pc in pcs) sw = Math.Max(sw, Measure(pc, 13.5f, true) + 34);
+                Segments("own" + i, R(cx, y, Math.Min(mw, sw * pcs.Count + 6), 38), pcs, on, delegate(string p) { return Theme.Pc(p); }, delegate(string name) { if (Theme.Same(name, on)) return; if (eng.IsFar(name) || slot == slotHere || eng.Portals.ScreenOn(slot) != null) Hide(); eng.ShowPc(name, slot); });
                 Color own = Theme.Pc(l.Owners[i]);
-                Box(m, Theme.Mix(Theme.Panel, own, .10), 14, Theme.Mix(own, Theme.Back, .45), 1.5f);
+                Monitor(RectangleF.Inflate(m, 6, 6), own, 0, false);
                 List<DeskWin> here = all.FindAll(delegate(DeskWin w) { return w.On != "" && !w.Min && w.Slot == slot && Theme.Same(w.On, l.Owners[slot]); });
                 here.Sort(delegate(DeskWin a, DeskWin b) { return b.Z.CompareTo(a.Z); });
-                if (here.Count == 0) Text_("Drop a window here", m, 15, Theme.Mix(Theme.Muted, Theme.Back, .3), false, Mid);
-                Region old = G.Clip; using (GraphicsPath p = Theme.Round(S(RectangleF.Inflate(m, 1, 1)), 14 * K)) G.SetClip(p, CombineMode.Intersect);
+                if (here.Count == 0) Text_("Drop a window here", m, 15, Theme.Mix(Theme.Muted, own, .3), false, Mid);
+                Region old = G.Clip; using (GraphicsPath p = Theme.Round(S(RectangleF.Inflate(m, 1, 1)), 8 * K)) G.SetClip(p, CombineMode.Intersect);
                 foreach (DeskWin w in here)
                 {
                     DeskWin ww = w; RectangleF r = R(m.X + w.X * mw, m.Y + w.Y * mh, w.W * mw, w.H * mh); r.Intersect(RectangleF.Inflate(m, -2, -2)); if (r.Width < 6 || r.Height < 6) continue;
@@ -278,7 +274,7 @@ namespace DeskFlip
                 G.Clip = old;
             }
             if (count == 0) Text_("DeskFlip doesn't know your monitors yet. Open Settings, then Monitors.", R(M, y, avail, 60), 16, Theme.Muted, false, Mid);
-            y += 46 + mh + 26;
+            y += 56 + mh + 32;
             Shelf(M, y, all, pcs);
             if (eng.Cfg.Tips) Tips();
         }
@@ -286,7 +282,7 @@ namespace DeskFlip
         // First time only: the three things worth knowing.
         void Tips()
         {
-            float w = Math.Min(W - 88, 1080), x = (W - w) / 2, h = 108, y = H - h - 20, cw = (w - 40 - 130) / 3; RectangleF r = R(x, y, w, h); Click_("tips", r, delegate { }, 16); Box(r, Theme.Raised, 16, Theme.Muted, 1);
+            float w = Math.Min(W - 88, 1080), x = (W - w) / 2, h = 108, y = H - h - 20, cw = (w - 40 - 130) / 3; RectangleF r = R(x, y, w, h); Click_("tips", r, delegate { }, 16); Box(r, Theme.Side, 16, Theme.Mix(Theme.Line, Theme.Text, .2), 1);
             string[] a = { "Your monitors are up top", "Everything else is below", "Come back any time" };
             string[] b = { "Drag windows between them. Click a PC's name to put that PC on a monitor.", "Windows and apps from every PC. Drag one up to open it there, or start typing its name.", "Rest the mouse on the top edge of any screen for your PCs, or press Ctrl+Alt+0." };
             for (int i = 0; i < 3; i++) { float cx = x + 22 + i * cw; Text_(a[i], R(cx, y + 18, cw - 20, 24), 15, Theme.Text, true); Wrap(b[i], R(cx, y + 46, cw - 24, h - 54), 13, Theme.Muted); }
@@ -296,12 +292,12 @@ namespace DeskFlip
         IEnumerable<string> Everyone() { List<string> l = eng.PCs(); l.AddRange(eng.Cfg.KnownPeers.Keys); foreach (Peer p in eng.Net.All()) l.Add(p.Name); return l; }
         static float Aspect(Layout l) { return l.Rects.Length > 0 ? l.Rects[0].Width / (float)l.Rects[0].Height : 16f / 9; }
         void Word(string s, ref float x, float y, string key, Action a) { float w = Measure(s, 14, true) + 30; RectangleF r = R(x - w, y, w, 46); int st = Click_(key, r, a, 12); if (st > 0) Box(r, Theme.Panel, 12); Text_(s, r, 14, st > 0 ? Theme.Text : Theme.Muted, true, Mid); x -= w + 6; }
-        void Icon2(string s, ref float x, float y, string key, Action a) { RectangleF r = R(x - 46, y, 46, 46); int st = Click_(key, r, a, 12); if (st > 0) Box(r, Theme.Panel, 12); Text_(s, r, 26, st > 0 ? Theme.Text : Theme.Muted, false, Mid); x -= 52; }
+        void Icon2(string s, ref float x, float y, string key, Action a) { RectangleF r = R(x - 46, y, 46, 46); int st = Click_(key, r, a, 12); if (st > 0) Box(r, Theme.Panel, 12); Glyph(s, r.X + 15, r.Y + 15, 16, st > 0 ? Theme.Text : Theme.Muted); x -= 52; }
         void Cross(Item it, RectangleF r)
         {
             if (r.Width < 60 || r.Height < 50) return;
             DeskWin w = it.Win; RectangleF c = R(r.Right - 34, r.Y + 8, 26, 26); int st = Click_("x" + it.Key, c, delegate { eng.Command(w.Pc, Msg.CloseWin, delegate(BinaryWriter b) { b.Write(w.Id); }); Soon(); });
-            Box(c, st > 0 ? Color.FromArgb(214, 74, 74) : Theme.Back, 8); Text_("\u00D7", c, 18, Theme.Text, false, Mid);
+            Box(c, st > 0 ? Theme.Danger : Theme.Back, 8); Glyph("x", c.X + 6, c.Y + 6, 14, Theme.Text);
         }
         void Soon() { for (int i = 1; i <= 3; i++) { int ms = i * 350; ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(ms); if (Visible) desk.Refresh(ms > 900); }); } }
 
@@ -313,7 +309,7 @@ namespace DeskFlip
             // Heading
             float x = M;
             if (find) { Text_("Results", R(x, y, 200, 34), 16, Theme.Text, true); x += Measure("Results", 16, true) + 24; }
-            else for (int i = 0; i < 2; i++) { bool a = i == 1, sel = showApps == a; string s = a ? "Apps" : "Not on screen"; float w = Measure(s, 15, true) + 28; RectangleF r = R(x, y, w, 34); int st = Click_("tab" + i, r, delegate { showApps = a; scroll = 0; pick = 0; }, 10); if (sel || st > 0) Box(r, sel ? Theme.Raised : Theme.Panel, 10); Text_(s, r, 15, sel ? Theme.Text : Theme.Muted, true, Mid); x += w + 6; }
+            else { List<string> two = new List<string>(); two.Add("Not on screen"); two.Add("Apps"); Segments("shelf", R(x, y - 2, 236, 38), two, two[showApps ? 1 : 0], delegate(string p) { return null; }, delegate(string p) { showApps = p == "Apps"; scroll = 0; pick = 0; }); x += 236; }
             x += 18;
             foreach (string pc in pcs)
             {
@@ -343,7 +339,7 @@ namespace DeskFlip
             {
                 Item it = shelf[n]; it.R = R(M + n % cols * (cw + g), y + (n / cols - scroll) * (ch + g), cw, ch); items.Add(it);
                 int st = Click_(it.Key, it.R, delegate { Open(it); }, 12); bool sel = find && n == pick, hot = st > 0 || IsHover("x" + it.Key);
-                Box(it.R, hot || sel ? Theme.Raised : Theme.Panel, 12, sel ? (Color?)Theme.Muted : null, 1.5f); RectangleF r = it.R;
+                Box(it.R, Glide(it.Key, Theme.Panel, Theme.Raised, hot || sel), 14, sel ? Theme.Muted : Theme.Line); RectangleF r = it.R;
                 if (cards)
                 {
                     RectangleF t = R(r.X + 8, r.Y + 8, r.Width - 16, ch - 50); float a = it.Win.Aspect, w = Math.Min(t.Width, t.Height * a), h = w / a;

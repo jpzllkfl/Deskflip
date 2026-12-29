@@ -2,7 +2,7 @@ name: Lock screen
 on:
   workflow_dispatch:
   push:
-    paths: ['src/Secure.cs', 'tests/unlock.ps1', 'tests/UnlockTest.cs']
+    paths: ['src/Secure.cs', 'src/Input.cs', '.github/workflows/lock-screen.yml', 'tests/unlock.ps1', 'tests/UnlockTest.cs']
 permissions:
   contents: read
 jobs:

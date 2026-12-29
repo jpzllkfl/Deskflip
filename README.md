@@ -2,6 +2,8 @@
 
 **Use all your Windows PCs as if they were one.** One keyboard, one mouse, and any PC on any monitor. Drag windows and files from one computer to another. It's a small native Windows app that talks directly between your PCs: no account of its own, no cloud service, no extra hardware.
 
+![DeskFlip's window: two monitors, each lit in the colour of the PC it shows](docs/images/screens.png)
+
 ![Desk view: two monitors, one showing each PC, with a third PC's windows below](docs/images/desk-view.png)
 
 **[Download the latest version](https://github.com/jpzllkfl/Deskflip/releases/latest)** (Windows 10 or 11, 64-bit)
@@ -39,7 +41,7 @@ You need Windows 10 or 11 on each PC. For monitor switching, each PC also needs 
 3. Answer two questions: what to call this PC, and whether your keyboard is plugged into it.
 4. Repeat on each PC.
 
-**Connecting them:** with Tailscale signed in to the same account on each PC, they connect by themselves. Without it, PCs on the same network connect with a pairing code, shown under Settings, PCs on your first one.
+**Connecting them:** with Tailscale signed in to the same account on each PC, they connect by themselves. Without it, PCs on the same network connect with a pairing code, shown on the PCs page of your first one.
 
 To remove it, run `Uninstall.cmd`.
 
@@ -97,14 +99,14 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 | Problem | Try |
 |---|---|
-| A monitor doesn't switch | Turn on DDC/CI in the monitor's menu. Then see Settings, Monitors. |
+| A monitor doesn't switch | Turn on DDC/CI in the monitor's menu. Then see DeskFlip's Monitors page. |
 | A monitor jumps back | Turn off automatic input switching in the monitor's menu. |
 | The PCs don't see each other | Check that they run the same version. On a local network, a VPN on either PC may block local traffic. |
 | A Tailscale PC doesn't appear | Check that both PCs are signed in to the same account and that neither is a tagged device. |
 | A PC won't wake | Turn on Wake on LAN in its BIOS and in its network card's settings. |
 | Windows bunch up on one screen | The monitor disappears from Windows when it switches away. An HDMI dummy plug fixes that. |
 
-Settings, Monitors, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.
+On the Monitors page, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.
 
 ## Building it
 

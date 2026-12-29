@@ -8,7 +8,7 @@ namespace DeskFlip
 {
     class Dock : Canvas
     {
-        const float TW = 176, TH = 60, Pad = 10;
+        const float TW = 196, TH = 58, Pad = 9;
         readonly Engine eng; readonly Tray tray; readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer();
         readonly Tab tab = new Tab(); DateTime since = DateTime.MinValue, away = DateTime.MinValue; int slot = -1; Rectangle mon; string dropOn = "";
         List<string> pcs = new List<string>(); readonly Dictionary<string, Rectangle> tiles = new Dictionary<string, Rectangle>(); readonly object gate = new object();
@@ -23,7 +23,7 @@ namespace DeskFlip
 
         public Dock(Engine e, Tray t) : base(400, 80)
         {
-            eng = e; tray = t; Text = "DeskFlip dock"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Theme.Back;
+            eng = e; tray = t; Text = "DeskFlip dock"; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; BackColor = Theme.Side;
             IntPtr h = Handle; watch.Interval = 50; watch.Tick += delegate { try { Look(); } catch (Exception x) { Log.Write("Dock: " + x.Message); } }; watch.Start();
             if (eng.Hands != null) eng.Hands.DockPc = At;
         }
@@ -72,8 +72,8 @@ namespace DeskFlip
             mon = m; slot = s; tab.Hide(); pcs = eng.PCs(); foreach (Peer p in eng.Far()) pcs.Add(p.Name); foreach (string s0 in eng.Sleepers()) pcs.Add(s0); Theme.Know(pcs);
             pcs.Sort(delegate(string a, string b) { bool fa = eng.IsFar(a), fb = eng.IsFar(b); return fa != fb ? fa.CompareTo(fb) : StringComparer.OrdinalIgnoreCase.Compare(a, b); });
             W = Pad + pcs.Count * (TW + 8) + 118 + 104 + (tray.Updates.Ready ? 96 : 0) + Pad; H = TH + 2 * Pad; Size z = new Size((int)(W * K), (int)(H * K));
-            Bounds = new Rectangle(m.X + (m.Width - z.Width) / 2, m.Y, z.Width, z.Height); using (System.Drawing.Drawing2D.GraphicsPath g = Theme.Round(new RectangleF(0, -20 * K, z.Width, z.Height + 20 * K), 16 * K)) Region = new Region(g);
-            lock (gate) { tiles.Clear(); for (int i = 0; i < pcs.Count; i++) tiles[pcs[i]] = new Rectangle(Left + (int)((Pad + i * (TW + 8)) * K), Top, (int)(TW * K), Height); }
+            Settle = true; Bounds = new Rectangle(m.X + (m.Width - z.Width) / 2, m.Y + (int)(8 * K), z.Width, z.Height); Theme.Float(this, 14 * K);
+            lock (gate) { tiles.Clear(); for (int i = 0; i < pcs.Count; i++) tiles[pcs[i]] = new Rectangle(Left + (int)((Pad + i * (TW + 8)) * K), m.Y, (int)(TW * K), Height + Top - m.Y); }
             away = DateTime.MinValue; Show(); Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13); Invalidate();
         }
         void Fold() { Hide(); dropOn = ""; held = IntPtr.Zero; lock (gate) tiles.Clear(); }
@@ -82,7 +82,7 @@ namespace DeskFlip
         void Pick(string pc) { Fold(); if (Has(eng.Net.Find(pc), PcState.Locked)) eng.Unlock(pc, slot); else eng.ShowPc(pc, slot); }
         string Where(string pc)
         {
-            Peer q = eng.Net.Find(pc); if (q == null && !Theme.Same(pc, eng.Cfg.Name)) return "Click to wake"; if (Has(q, PcState.Locked)) return Has(q, PcState.CanUnlock) ? "Locked. Click to sign in" : "Locked"; if (Has(q, PcState.Dark)) return "Screen off";
+            Peer q = eng.Net.Find(pc); if (q == null && !Theme.Same(pc, eng.Cfg.Name)) return "Click to wake"; if (Has(q, PcState.Locked)) return Has(q, PcState.CanUnlock) ? "Click to sign in" : "Locked"; if (Has(q, PcState.Dark)) return "Screen off";
             if (eng.IsFar(pc)) { string on = eng.Portals.ScreenOn(slot); if (on != null && Theme.Same(on, pc)) return "Showing here"; Peer p = eng.Net.Find(pc); return p != null && p.Tail ? "Over Tailscale" : "On your network"; }
             string[] o = eng.CurrentLayout.Owners; List<string> l = new List<string>(); if (slot >= 0 && slot < o.Length && Theme.Same(o[slot], pc) && eng.Portals.ScreenOn(slot) == null) return "On this screen";
             for (int i = 0; i < o.Length; i++) if (Theme.Same(o[i], pc)) l.Add(o.Length == 2 ? (i == 0 ? "left" : "right") : (i + 1).ToString());
@@ -95,8 +95,10 @@ namespace DeskFlip
             foreach (string n in pcs)
             {
                 string pc = n; Color c = Theme.Pc(pc); RectangleF r = R(x, Pad, TW, TH); int st = Click_("pc" + pc, r, delegate { Pick(pc); }, 10); string far = eng.Portals.ScreenOn(slot); string[] own = eng.CurrentLayout.Owners; bool here = far != null ? Theme.Same(far, pc) : slot >= 0 && slot < own.Length && Theme.Same(own[slot], pc), drop = Theme.Same(dropOn, pc);
-                Box(r, drop ? Theme.Mix(Theme.Panel, c, .5) : here ? Theme.Mix(Theme.Panel, c, .28) : st > 0 ? Theme.Raised : Theme.Panel, 10, here || drop ? (Color?)c : null, 1.5f); Box(R(r.X + 12, r.Y + 14, 5, TH - 28), c, 2.5f);
-                Text_(pc, R(r.X + 28, r.Y + 9, TW - 38, 22), 15, Theme.Text, true); Text_(drop ? "Send it here" : Where(pc), R(r.X + 28, r.Y + 31, TW - 38, 20), 12.5f, Theme.Muted); x += TW + 8;
+                Peer q = eng.Net.Find(pc); bool nap = q == null && !Theme.Same(pc, eng.Cfg.Name), locked = Has(q, PcState.Locked); if (nap) c = Theme.Faint; float h = To("h" + pc, st > 0 || drop ? 1 : 0);
+                Box(r, here || drop ? Theme.Mix(Theme.Panel, c, (drop ? .42 : .20) + .05 * h) : Theme.Mix(Theme.Side, Theme.Raised, h), 11, here || drop ? (Color?)Theme.Mix(Theme.Panel, c, .6) : null);
+                Box(R(r.X + 11, r.Y + 11, 36, 36), Theme.Mix(Theme.Side, c, here || drop ? .42 : .22), 10); Glyph(locked ? "lock" : nap ? "moon" : "pc", r.X + 20, r.Y + 20, 18, here || drop ? Theme.Text : c);
+                Text_(pc, R(r.X + 58, r.Y + 8, TW - 64, 22), 14.5f, Theme.Text, true); Text_(drop ? "Send it here" : Where(pc), R(r.X + 58, r.Y + 29, TW - 62, 20), 12.5f, Theme.Muted); x += TW + 8;
             }
             Button("Desk view", R(x, Pad, 110, TH), delegate { Fold(); tray.OpenDesk(); }, true); x += 118; Button("Settings", R(x, Pad, 96, TH), delegate { Fold(); tray.OpenMain(); }); x += 104;
             if (tray.Updates.Ready) Button("Update", R(x, Pad, 88, TH), delegate { Fold(); tray.Updates.InstallEverywhere(); });

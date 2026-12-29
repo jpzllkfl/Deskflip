@@ -10,4 +10,4 @@ body:
   - type: input
     attributes: { label: Monitors, placeholder: "Two Dell U3223QE, DisplayPort and HDMI" }
   - type: textarea
-    attributes: { label: Report, description: "Settings, Monitors, Copy report. Remove PC names or serial numbers you'd rather not share, and never post your pairing code.", render: text }
+    attributes: { label: Report, description: "Monitors page, Copy report. Remove PC names or serial numbers you'd rather not share, and never post your pairing code.", render: text }

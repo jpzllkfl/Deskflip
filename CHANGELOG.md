@@ -7,7 +7,8 @@
 - PCs on one desk stay awake together while you're using any of them. You can turn this off.
 - A sleeping PC can be woken from the dock, or by switching to it. The PC has to support Wake on LAN.
 - **Unlock from other PCs**, off until you turn it on in the settings of the PC you want to unlock. Switch to a locked PC and type its password. It also works for administrator prompts, and for far PCs whose screen you've opened.
-- Ctrl+Alt+End sends Ctrl+Alt+Del to the PC you're using.
+- Switching to a locked PC sends its Ctrl+Alt+Del for you, so the password box is ready. Ctrl+Alt+End sends it by hand.
+- **A new look**: a calmer window with a sidebar, monitors that look like monitors, and smoother switches. Saved layouts now take the lowest free number.
 
 ## 4.0.1
 

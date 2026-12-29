@@ -31,7 +31,9 @@ namespace DeskFlip
             try
             {
                 string e = Secure.Enable(); T("the service installs" + (e == "" ? "" : ": " + e), e == "");
-                Secure.Start(); T("the helper answers", Until(20000, delegate { return Secure.Ready; })); T("nothing is locked yet", !Secure.On);
+                // What an update does: the service is left running a file that has since been renamed.
+                Thread.Sleep(3000); string exe = System.Windows.Forms.Application.ExecutablePath; File.Move(exe, exe + ".old"); File.Copy(exe + ".old", exe);
+                Secure.Start(); T("the helper answers, after an update too", Until(45000, delegate { return Secure.Ready; })); T("nothing is locked yet", !Secure.On);
                 T("the PC locks", LockWorkStation()); T("the helper sees the lock screen", Until(15000, delegate { return Secure.On; })); Thread.Sleep(3000);
                 Say("     picture of the lock screen: " + Colours() + " colours"); T("its picture can be taken", Colours() > 1);
                 T("Ctrl+Alt+Del is sent", Secure.CtrlAltDel()); Thread.Sleep(4000); Say("     after it: " + Colours() + " colours");
