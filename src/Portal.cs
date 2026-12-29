@@ -363,7 +363,7 @@ namespace DeskFlip
             Point p = Spot();
             if (Popup || Screen_) { Btn(2, 0, true); return; }
             // Ctrl+Alt and drag moves any window, from anywhere in it.
-            if (Native.GetKeyState(0x11) < 0 && Native.GetKeyState(0x12) < 0) { Press(2, false); return; }
+            if (Native.GetAsyncKeyState(0x11) < 0 && Native.GetAsyncKeyState(0x12) < 0) { Press(2, false); return; }
             if (Near(p, hitAt)) { Press(hit, dbl); return; }
             waiting = true; waitingDouble = dbl; Capture = true;
             Send(Msg.WinAsk, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); });
@@ -409,7 +409,7 @@ namespace DeskFlip
 
         void Btn(uint flag, uint data, bool down)
         {
-            if (down && !Popup) Mods_();
+            if (down && !Popup) Mods_(true);
             if (down) { if (buttons++ == 0) Capture = true; } else { if (buttons == 0) return; if (--buttons == 0) Capture = false; }
             Point p = Spot();
             Send(Msg.WinButton, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); w.Write(flag); w.Write(data); });
@@ -451,9 +451,10 @@ namespace DeskFlip
             Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); if (locks) w.Write(Injector.MyLocks()); });
         }
         // Ctrl, Shift or Alt may have gone down before this window was in front. Clicks, scrolls and keys should still have them.
-        void Mods_()
+        // With the mouse, go by the keys themselves: this window hasn't been hearing about them. While typing, go by the order things were typed in.
+        void Mods_(bool mouse)
         {
-            foreach (int k in modKeys) { bool on = (Native.GetKeyState(k) & 0x8000) != 0; if (on != modsThere.Contains(k)) Mod(k, !on); }
+            foreach (int k in modKeys) { bool on = ((mouse ? Native.GetAsyncKeyState(k) : Native.GetKeyState(k)) & 0x8000) != 0; if (on != modsThere.Contains(k)) Mod(k, !on); }
         }
         void Mod(int k, bool up) { Key((uint)k, k == 0xA0 ? 0x2Au : k == 0xA1 ? 0x36u : k < 0xA4 ? 0x1Du : 0x38u, k == 0xA3 || k == 0xA5, up); }
 
@@ -500,7 +501,7 @@ namespace DeskFlip
                 case 0x20B: case 0x20D: Btn(128, hi, true); m.Result = new IntPtr(1); return;
                 case 0x20C: Btn(256, hi, false); m.Result = new IntPtr(1); return;
                 case 0x20A: case 0x20E:
-                    if (!Popup) Mods_();
+                    if (!Popup) Mods_(true);
                     Send(Msg.WinWheel, delegate(BinaryWriter w) { w.Write((int)(short)hi); w.Write(msg == 0x20E); });
                     // Scrolled while something else is in front: this window won't hear Ctrl come up.
                     if (!Popup && Native.GetForegroundWindow() != Hwnd) foreach (int k in new List<int>(modsThere)) Mod(k, true);
@@ -512,7 +513,7 @@ namespace DeskFlip
                     if (winKey && !up) { base.WndProc(ref m); return; }
                     if (vk == 0x10) vk = sc == 0x36 ? 0xA1u : 0xA0u; else if (vk == 0x11) vk = ext ? 0xA3u : 0xA2u; else if (vk == 0x12) vk = ext ? 0xA5u : 0xA4u;
                     if (vk == 0xE7) { typed = !up; return; }
-                    if (Array.IndexOf(modKeys, (int)vk) < 0 && !up) Mods_();
+                    if (Array.IndexOf(modKeys, (int)vk) < 0 && !up) Mods_(false);
                     typed = false; Key(vk, sc, ext, up);
                     return;
                 }

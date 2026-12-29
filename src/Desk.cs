@@ -256,7 +256,7 @@ namespace DeskFlip
                 RectangleF m = R(x0 + i * (mw + gap), y + 56, mw, mh); mons[i] = m; float cx = m.X; int slot = i;
                 string on = eng.Portals.ScreenOn(i) ?? l.Owners[i]; float sw = 0; foreach (string pc in pcs) sw = Math.Max(sw, Measure(pc, 13.5f, true) + 34);
                 Segments("own" + i, R(cx, y, Math.Min(mw, sw * pcs.Count + 6), 38), pcs, on, delegate(string p) { return Theme.Pc(p); }, delegate(string name) { if (Theme.Same(name, on)) return; if (eng.IsFar(name) || slot == slotHere || eng.Portals.ScreenOn(slot) != null) Hide(); eng.ShowPc(name, slot); });
-                Color own = Theme.Pc(l.Owners[i]);
+                Color own = Theme.Pc(on);
                 Monitor(RectangleF.Inflate(m, 6, 6), own, 0, false);
                 List<DeskWin> here = all.FindAll(delegate(DeskWin w) { return w.On != "" && !w.Min && w.Slot == slot && Theme.Same(w.On, l.Owners[slot]); });
                 here.Sort(delegate(DeskWin a, DeskWin b) { return b.Z.CompareTo(a.Z); });

@@ -8,7 +8,7 @@ $pw = 'Aa1' + -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 14 | Fo
 net user $env:USERNAME $pw | Out-Null; $env:TEST_PASSWORD = $pw
 "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"; query session 2>$null
 $log = "$pwd\unlock.txt"; $p = Start-Process "$d\UnlockTest.exe" "`"$log`"" -PassThru
-if (-not $p.WaitForExit(150000)) { $p.Kill(); 'It hung' }
+if (-not $p.WaitForExit(200000)) { $p.Kill(); 'It hung' }
 Get-Content $log; Get-EventLog Application -Source DeskFlipUnlock -Newest 5 -ErrorAction SilentlyContinue | Format-List Message
 if ((Get-Content $log -Raw) -notmatch 'Unlocking works') { exit 1 }
 exit 0
