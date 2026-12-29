@@ -24,7 +24,7 @@ namespace DeskFlip
             try { if (!Secure.Frame(0, 0, w, h, m)) return -1; HashSet<int> c = new HashSet<int>(); for (int i = 0; i < w * h; i += 7) c.Add(Marshal.ReadInt32(m, i * 4) & 0xFFFFFF); return c.Count; } finally { Marshal.FreeHGlobal(m); }
         }
 
-        static Config Pc(string name, int port, string code) { Config c = new Config(); c.Name = name; c.Port = port; c.PairingCode = code; c.IdentityKey = Identity.Create(2048); c.UseTailscale = c.ShareClipboard = c.ShareFiles = false; return c; }
+        static Config Pc(string name, int port, string code) { Config c = new Config(); c.Name = name; c.Port = port; c.PairingCode = code; c.IdentityKey = Identity.Create(2048); Wire w = new Wire(); w.Serial = "TESTDESK"; w.Code = 15; c.Wires.Add(w); c.UseTailscale = c.ShareClipboard = c.ShareFiles = false; return c; }
         static void Know(Config a, Config b) { Friend f = new Friend(); f.Name = b.Name; a.Friends[Identity.Id(Identity.Public(b.IdentityKey))] = f; }
         static void Press(Peer p, ushort vk, bool up) { Packet k = new Packet(Msg.Key); k.W.Write(vk); k.W.Write((ushort)MapVirtualKey(vk, 0)); k.W.Write(false); k.W.Write(up); p.Send(k); Thread.Sleep(40); }
         static void Type(Peer p, string s) { foreach (char c in s) { short v = VkKeyScan(c); bool sh = (v & 0x100) != 0; if (sh) Press(p, 0xA0, false); Press(p, (ushort)(v & 0xFF), false); Press(p, (ushort)(v & 0xFF), true); if (sh) Press(p, 0xA0, true); } Press(p, 0x0D, false); Press(p, 0x0D, true); }

@@ -141,7 +141,7 @@ namespace DeskFlip
         public class Player
         {
             [DllImport("winmm.dll")] static extern int waveOutOpen(out IntPtr h, int dev, ref WAVEFORMATEX f, IntPtr cb, IntPtr i, int flags);
-            [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h); [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
+            [DllImport("winmm.dll")] static extern int waveOutPrepareHeader(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutUnprepareHeader(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutWrite(IntPtr h, IntPtr hdr, int n); [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr h); [DllImport("winmm.dll")] static extern int waveOutPause(IntPtr h); [DllImport("winmm.dll")] static extern int waveOutRestart(IntPtr h); [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr h);
             [StructLayout(LayoutKind.Sequential)] struct WAVEHDR { public IntPtr data; public int len, got; public IntPtr user; public int flags, loops; public IntPtr next, res; }
             readonly Queue<short[]> queue = new Queue<short[]>(); volatile bool stop; readonly string name; public int Played;
             public Player(string n) { name = n; Thread t = new Thread(Play); t.IsBackground = true; t.Name = "speaker"; t.Priority = ThreadPriority.AboveNormal; t.Start(); }
@@ -157,14 +157,15 @@ namespace DeskFlip
                     told = false; const int N = 8; IntPtr[] hdr = new IntPtr[N], mem = new IntPtr[N]; bool[] busy = new bool[N]; for (int i = 0; i < N; i++) { hdr[i] = Marshal.AllocHGlobal(size); mem[i] = Marshal.AllocHGlobal(20000 * 4); }
                     try
                     {
-                        bool flowing = false; int idle = 0;
+                        bool flowing = false, held = false; int idle = 0, lead = 0;
                         while (!stop)
                         {
                             int free = -1, on = 0; for (int i = 0; i < N; i++) { if (busy[i] && (((WAVEHDR)Marshal.PtrToStructure(hdr[i], typeof(WAVEHDR))).flags & 1) != 0) { waveOutUnprepareHeader(h, hdr[i], size); busy[i] = false; } if (busy[i]) on++; else if (free < 0) free = i; }
-                            short[] s = null; lock (queue) { if (on == 0) flowing = false; if (!flowing && queue.Count >= 5) flowing = true; if (flowing && free >= 0 && queue.Count > 0) s = queue.Dequeue(); else Monitor.Wait(queue, 4); }
+                            short[] s = null; lock (queue) { if (on == 0 && !held) flowing = false; if (!flowing && queue.Count >= 5) { flowing = held = true; lead = 0; waveOutPause(h); } if (flowing && free >= 0 && queue.Count > 0) s = queue.Dequeue(); else Monitor.Wait(queue, 4); }
                             if (s == null) { if (on == 0 && ++idle > 7500) break; continue; }      // half a minute of nothing: let go, and pick up new speakers next time
                             idle = 0; Marshal.Copy(s, 0, mem[free], s.Length); WAVEHDR w = new WAVEHDR(); w.data = mem[free]; w.len = s.Length * 2; Marshal.StructureToPtr(w, hdr[free], false);
                             if (waveOutPrepareHeader(h, hdr[free], size) != 0 || waveOutWrite(h, hdr[free], size) != 0) break; busy[free] = true; Played++;
+                            if (held && ++lead == 5) { held = false; waveOutRestart(h); }      // start with a full cushion, not one block at a time
                         }
                     }
                     finally { waveOutReset(h); for (int i = 0; i < N; i++) { if (busy[i]) waveOutUnprepareHeader(h, hdr[i], size); Marshal.FreeHGlobal(hdr[i]); Marshal.FreeHGlobal(mem[i]); } waveOutClose(h); }
