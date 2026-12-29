@@ -19,7 +19,12 @@ namespace DeskFlip
 {
     class Updater
     {
-        public const string Version = "4.0.0", Repo = "jpzllkfl/Deskflip";
+        public const string Version = "4.0.1", Repo = "jpzllkfl/Deskflip";
+#if UPDATETEST
+        const string Api = "http://127.0.0.1:47899/releases";      // tests/smoke.ps1 stands in for GitHub
+#else
+        const string Api = "https://api.github.com/repos/" + Repo + "/releases?per_page=30";
+#endif
         static readonly string[] files = { "DeskFlip.exe", "DeskFlipHand.exe" };
         readonly Engine eng; readonly Tray tray; string url, digest; int busy; volatile bool stop;
         public volatile bool Ready; public volatile string Newest = "", Note = "";
@@ -50,7 +55,9 @@ namespace DeskFlip
         static HttpWebRequest Ask(string u)
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;     // TLS 1.2
+#if !UPDATETEST
             if (!u.StartsWith("https://")) throw new IOException("not a secure address");
+#endif
             HttpWebRequest r = (HttpWebRequest)WebRequest.Create(u); r.UserAgent = "DeskFlip/" + Version; r.Timeout = 20000; r.Accept = u.Contains("api.github.com") ? "application/vnd.github+json" : "*/*"; return r;
         }
         static byte[] Bytes(string u, int max)
@@ -66,8 +73,10 @@ namespace DeskFlip
             if (asked) Say("Checking...");
             try
             {
-                object o = Json.Parse(Encoding.UTF8.GetString(Bytes("https://api.github.com/repos/" + Repo + "/releases/latest", 4000000)));
-                string tag = Json.Text(o, "tag_name"); System.Version v = Number(tag); if (v == null) throw new IOException("the release has no version number");
+                // The highest version number wins, whatever else has been published.
+                object o = null; System.Version v = null; bool any = false; List<object> all = Json.Parse(Encoding.UTF8.GetString(Bytes(Api, 8000000))) as List<object>; if (all == null) throw new IOException("GitHub's answer made no sense");
+                foreach (object x in all) { System.Version n = Number(Json.Text(x, "tag_name")); if (n == null || Json.Yes(x, "draft") || Json.Yes(x, "prerelease")) continue; any = true; if (v == null || n > v) { v = n; o = x; } }
+                if (!any) { Ready = false; Say("Nothing has been released yet."); return false; }
                 if (v <= Number(Version)) { Ready = false; Say("You have the newest version."); return false; }
                 url = digest = null;
                 foreach (object a in Json.List(o, "assets")) if (Json.Text(a, "name") == "DeskFlip.zip") { url = Json.Text(a, "browser_download_url"); digest = Json.Text(a, "digest"); }

@@ -337,10 +337,10 @@ namespace DeskFlip
                     int x = r.ReadInt32(), y = r.ReadInt32(); Point at = Spot(s, x, y);
                     if (hovered != h && !s.Popup) { hovered = h; Raise(h, false); }
                     Injector.MoveTo(at.X, at.Y);
-                    if (!s.Popup && !s.Screen && !Injector.AnyButton) Hit(p, h, x, y, at);
+                    if (!s.Popup && !s.Screen && !Injector.AnyButton) HitSoon(p, h, x, y, at, false);
                     break;
                 }
-                case Msg.WinAsk: { int x = r.ReadInt32(), y = r.ReadInt32(); Hit(p, h, x, y, Spot(s, x, y)); break; }
+                case Msg.WinAsk: { int x = r.ReadInt32(), y = r.ReadInt32(); HitSoon(p, h, x, y, Spot(s, x, y), true); break; }
                 case Msg.WinButton:
                 {
                     int x = r.ReadInt32(), y = r.ReadInt32(); uint f = r.ReadUInt32(), d = r.ReadUInt32();
@@ -349,12 +349,43 @@ namespace DeskFlip
                     Point at = Spot(s, x, y); Injector.MoveTo(at.X, at.Y); Injector.Button(f, d); break;
                 }
                 case Msg.WinWheel: { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); break; }
-                case Msg.WinKey: { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(); Injector.Key(vk, sc, ext, r.ReadBoolean()); break; }
+                case Msg.WinKey: { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (!up && !s.Screen) KeepFront(h);
+                    if (r.BaseStream.Position < r.BaseStream.Length) Injector.MatchLocks(r.ReadByte());
+                    if (vk == 0xE7) Injector.Char(sc); else Injector.Key(vk, sc, ext, up); break; }
             }
         }
 
         // Pixels inside the window; for a menu or dialog, inside the window it belongs to, which holds still while it's dragged.
         static Point Spot(WindowStream s, int x, int y) { Rectangle b = Bounds(s.Popup ? s.Parent : s.Hwnd); return new Point(b.Left + x, b.Top + y); }
+
+        // A busy program can take a while to answer, so asking mustn't hold up the pointer. Only the newest move matters; a click always gets its answer.
+        readonly Queue<Action> asks = new Queue<Action>(); Action newest; bool asking;
+        void HitSoon(Peer p, IntPtr h, int x, int y, Point at, bool must)
+        {
+            Action a = delegate { Hit(p, h, x, y, at); };
+            lock (asks) { if (must) { asks.Enqueue(a); newest = null; } else newest = a; if (asking) return; asking = true; }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                while (true)
+                {
+                    Action n; lock (asks) { if (asks.Count > 0) n = asks.Dequeue(); else { n = newest; newest = null; } if (n == null) { asking = false; return; } }
+                    try { n(); } catch (Exception e) { Log.Write("Hit test: " + e.Message); }
+                }
+            });
+        }
+
+        // Keys go to whichever window is in front there, so make sure it's the one being typed into, or a dialog of its own.
+        int frontTick;
+        void KeepFront(IntPtr h)
+        {
+            if (IsFront(h) || unchecked(Environment.TickCount - frontTick) < 300) return;
+            Raise(h, true); frontTick = Environment.TickCount;
+        }
+        static bool IsFront(IntPtr h)
+        {
+            IntPtr f = Native.GetForegroundWindow(); if (f == h) return true; if (f == IntPtr.Zero) return false; uint a, b;
+            return Native.GetAncestor(f, 3) == Native.GetAncestor(h, 3) || Native.GetWindowThreadProcessId(f, out a) == Native.GetWindowThreadProcessId(h, out b);
+        }
 
         // Tells the other side whether this spot is a title bar, a button or ordinary content.
         static void Hit(Peer p, IntPtr h, int x, int y, Point at)
@@ -376,10 +407,13 @@ namespace DeskFlip
                 Native.SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x4000 | 0x13);
             }
             if (!focus) return;
+            // With a dialog open, that's what takes the keyboard.
+            IntPtr top = Native.GetWindow(h, 6); if (top == IntPtr.Zero || !Native.IsWindowVisible(top)) top = h;
             uint pid, fg = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid), me = Native.GetCurrentThreadId();
             bool a = fg != 0 && fg != me && Native.AttachThreadInput(me, fg, true);
-            Native.SetForegroundWindow(h);
+            Native.SetForegroundWindow(top);
             if (a) Native.AttachThreadInput(me, fg, false);
+            for (int i = 0; i < 3 && !IsFront(h); i++) { Injector.Tickle(); Native.SetForegroundWindow(top); Thread.Sleep(10); }
         }
 
         // ---- Desk view: what's open here, and commands for it

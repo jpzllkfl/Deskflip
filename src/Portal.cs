@@ -398,6 +398,7 @@ namespace DeskFlip
 
         void Btn(uint flag, uint data, bool down)
         {
+            if (down && !Popup) Mods_();
             if (down) { if (buttons++ == 0) Capture = true; } else { if (buttons == 0) return; if (--buttons == 0) Capture = false; }
             Point p = Spot();
             Send(Msg.WinButton, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); w.Write(flag); w.Write(data); });
@@ -414,7 +415,7 @@ namespace DeskFlip
         {
             base.OnDeactivate(e);
             if (Popup) return;
-            buttons = 0; winKey = false;
+            buttons = 0; winKey = false; modsThere.Clear(); matchLocks = true;
             if (!From.Closed) Send(Msg.WinFocus, delegate(BinaryWriter w) { w.Write(false); });
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -425,7 +426,27 @@ namespace DeskFlip
             base.OnFormClosing(e);
         }
 
-        bool winKey;
+        // ---- keyboard
+
+        // Every key belongs to the other PC, including Tab, Enter and the arrows.
+        public override bool PreProcessMessage(ref Message m) { return false; }
+
+        static readonly int[] modKeys = { 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 };
+        readonly HashSet<int> modsThere = new HashSet<int>(); bool matchLocks = true;
+        void Key(uint vk, uint sc, bool ext, bool up)
+        {
+            if (Array.IndexOf(modKeys, (int)vk) >= 0) { if (up) modsThere.Remove((int)vk); else modsThere.Add((int)vk); }
+            bool locks = matchLocks && !up && !Injector.IsLock(vk); if (locks) matchLocks = false;
+            Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); if (locks) w.Write(Injector.Locks()); });
+        }
+        // Ctrl, Shift or Alt may have gone down before this window was in front. Clicks, scrolls and keys should still have them.
+        void Mods_()
+        {
+            foreach (int k in modKeys) { bool on = (Native.GetKeyState(k) & 0x8000) != 0; if (on != modsThere.Contains(k)) Mod(k, !on); }
+        }
+        void Mod(int k, bool up) { Key((uint)k, k == 0xA0 ? 0x2Au : k == 0xA1 ? 0x36u : k < 0xA4 ? 0x1Du : 0x38u, k == 0xA3 || k == 0xA5, up); }
+
+        bool winKey, typed;
         protected override void WndProc(ref Message m)
         {
             int msg = m.Msg; long wp = m.WParam.ToInt64(), lp = m.LParam.ToInt64();
@@ -467,17 +488,25 @@ namespace DeskFlip
                 case 0x208: Btn(64, 0, false); return;
                 case 0x20B: case 0x20D: Btn(128, hi, true); m.Result = new IntPtr(1); return;
                 case 0x20C: Btn(256, hi, false); m.Result = new IntPtr(1); return;
-                case 0x20A: case 0x20E: Send(Msg.WinWheel, delegate(BinaryWriter w) { w.Write((int)(short)hi); w.Write(msg == 0x20E); }); return;
+                case 0x20A: case 0x20E:
+                    if (!Popup) Mods_();
+                    Send(Msg.WinWheel, delegate(BinaryWriter w) { w.Write((int)(short)hi); w.Write(msg == 0x20E); });
+                    // Scrolled while something else is in front: this window won't hear Ctrl come up.
+                    if (!Popup && Native.GetForegroundWindow() != Hwnd) foreach (int k in new List<int>(modsThere)) Mod(k, true);
+                    return;
                 case 0x100: case 0x101: case 0x104: case 0x105:
                 {
                     uint sc = (uint)(lp >> 16) & 0xFF; bool ext = (lp >> 24 & 1) != 0, up = (msg & 1) != 0; uint vk = (uint)wp;
                     if (vk == 0x5B || vk == 0x5C) { winKey = !up; base.WndProc(ref m); return; }        // Win shortcuts belong to the PC in front of you
                     if (winKey && !up) { base.WndProc(ref m); return; }
                     if (vk == 0x10) vk = sc == 0x36 ? 0xA1u : 0xA0u; else if (vk == 0x11) vk = ext ? 0xA3u : 0xA2u; else if (vk == 0x12) vk = ext ? 0xA5u : 0xA4u;
-                    Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); });
+                    if (vk == 0xE7) { typed = !up; return; }
+                    if (Array.IndexOf(modKeys, (int)vk) < 0 && !up) Mods_();
+                    typed = false; Key(vk, sc, ext, up);
                     return;
                 }
-                case 0x102: case 0x106: return;
+                case 0x102: if (typed) Key(0xE7, (uint)wp & 0xFFFF, false, false); return;
+                case 0x106: return;
                 case 0x14: m.Result = new IntPtr(1); return;
                 case 0x20: if ((lp & 0xFFFF) == 1) { Native.SetCursor(Native.LoadCursor(IntPtr.Zero, new IntPtr(PortalHost.CursorId))); m.Result = new IntPtr(1); return; } break;
             }

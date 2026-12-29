@@ -810,7 +810,7 @@ namespace DeskFlip
                     if (!p.KeyboardHere || !Cfg.ShareInput || Cfg.KeyboardHere) return;
                     controller = p;
                     if (t == Msg.Move) { int dx = r.ReadInt32(), dy = r.ReadInt32(); MoveFromPeer(p, dx, dy); }
-                    else if (t == Msg.Key) { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(); Injector.Key(vk, sc, ext, r.ReadBoolean()); }
+                    else if (t == Msg.Key) { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (r.BaseStream.Position < r.BaseStream.Length) Injector.MatchLocks(r.ReadByte()); Injector.Key(vk, sc, ext, up); }
                     else if (t == Msg.Button) { uint f = r.ReadUInt32(); Injector.Button(f, r.ReadUInt32()); }
                     else { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); }
                     return;

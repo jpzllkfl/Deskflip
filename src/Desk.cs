@@ -359,7 +359,7 @@ namespace DeskFlip
         void Go(DeskWin w)
         {
             Hide(); Portal p = eng.Portals.Get(w.Key);
-            if (p != null) { if (Native.IsIconic(p.Hwnd)) p.WindowState = FormWindowState.Normal; p.Activate(); return; }
+            if (p != null) { if (Native.IsIconic(p.Hwnd)) p.WindowState = FormWindowState.Normal; WindowShare.Raise(p.Hwnd, true); p.Activate(); return; }
             eng.Command(w.Pc, Msg.RaiseWin, delegate(BinaryWriter b) { b.Write(w.Id); });
             if (w.On != "" && !Theme.Same(w.On, eng.Cfg.Name) && w.Slot >= 0) eng.GoTo(w.On, w.Slot, Math.Max(.02, Math.Min(.98, w.X + w.W / 2)), Math.Max(.02, Math.Min(.98, w.Y + w.H / 2)));
         }

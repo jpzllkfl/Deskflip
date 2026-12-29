@@ -58,6 +58,33 @@ namespace DeskFlip
             }
         }
 
+        // Text with no key of its own: emoji, dictation, password managers.
+        public static void Char(ushort c)
+        {
+            Native.INPUT i = new Native.INPUT(); i.type = 1; i.u.ki.wScan = c; i.u.ki.dwExtraInfo = Native.Magic;
+            lock (gate) { i.u.ki.dwFlags = 4; Send(i); i.u.ki.dwFlags = 4 | KEYUP; Send(i); }
+        }
+
+        // Caps Lock (1) and Num Lock (2). Windows keeps a copy per thread that goes stale; a new thread starts with the truth.
+        public static byte Locks()
+        {
+            byte l = 0; Thread t = new Thread(delegate() { if ((Native.GetKeyState(0x14) & 1) != 0) l |= 1; if ((Native.GetKeyState(0x90) & 1) != 0) l |= 2; }); t.Start(); t.Join(); return l;
+        }
+        public static bool IsLock(uint vk) { return vk == 0x14 || vk == 0x90; }
+        public static void MatchLocks(byte want)
+        {
+            int d = Locks() ^ want;
+            lock (gate) { if ((d & 1) != 0) { RawKey(0x14, 0x3A, false, false); RawKey(0x14, 0x3A, false, true); } if ((d & 2) != 0) { RawKey(0x90, 0x45, true, false); RawKey(0x90, 0x45, true, true); } }
+        }
+
+        // Letting go of Alt or Win on its own opens a menu, unless something else was pressed in between.
+        static void Quiet(ICollection<uint> keys)
+        {
+            foreach (uint k in keys) { Mods m = Hotkeys.ModOf(k >> 17); if (m == Mods.Alt || m == Mods.Win) { RawKey(0xE8, 0, false, false); RawKey(0xE8, 0, false, true); return; } }
+        }
+        // Counts as input from this program, which is what Windows wants to see before letting it change the window in front.
+        public static void Tickle() { Send(new Native.INPUT()); }
+
         public static void Button(uint flags, uint data)
         {
             Native.INPUT i = new Native.INPUT();
@@ -120,6 +147,7 @@ namespace DeskFlip
         {
             lock (gate)
             {
+                Quiet(down.Values);
                 foreach (uint k in down.Values) RawKey((ushort)(k >> 17), (ushort)(k & 0xFFFF), (k & 0x10000) != 0, true);
                 down.Clear();
                 foreach (uint b in buttons)
@@ -141,6 +169,7 @@ namespace DeskFlip
         // Lets go of keys Windows here still thinks are held, after control moved to another PC.
         public static void ReleaseLocal(List<uint> keys)
         {
+            Quiet(keys);
             foreach (uint k in keys) RawKey((ushort)(k >> 17), (ushort)(k & 0xFFFF), (k & 0x10000) != 0, true);
         }
     }
@@ -195,6 +224,7 @@ namespace DeskFlip
         readonly HashSet<uint> localButtons = new HashSet<uint>();
         Native.HookProc kp, mp;
         IntPtr kh, mh;
+        Peer lockedTo;
         public volatile bool LeftHeld;    // the real button, whatever Windows here has been told
 
         public Hook(Engine e, Mods m) { eng = e; want = m; }
@@ -284,6 +314,7 @@ namespace DeskFlip
             Peer t = eng.RemoteTarget;
             if (t == null)
             {
+                lockedTo = null;
                 lock (localDown)
                 {
                     if (up) localDown.Remove(vk);
@@ -293,6 +324,8 @@ namespace DeskFlip
             }
             Packet p = new Packet(Msg.Key);
             p.W.Write((ushort)vk); p.W.Write((ushort)k.scanCode); p.W.Write(ext); p.W.Write(up);
+            // The first key on another PC brings Caps Lock and Num Lock into step.
+            if (t != lockedTo && !up && !Injector.IsLock(vk)) { lockedTo = t; p.W.Write(Injector.Locks()); }
             t.Send(p);
             // A key pressed here before the switch still has to be let go here.
             if (up) lock (localDown) if (localDown.Remove(vk)) return false;

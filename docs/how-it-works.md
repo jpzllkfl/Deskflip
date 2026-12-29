@@ -46,7 +46,7 @@ Each pair of PCs has one connection for input, where delay matters, and separate
 
 ## Updates
 
-DeskFlip checks the latest release every six hours. It downloads `DeskFlip.zip` over HTTPS, compares it with the SHA-256 GitHub lists for it, renames the running program and puts the new one in its place. If any step fails, the old one goes back. "Update every PC" tells the others to fetch it from GitHub themselves, so one PC can't hand another a modified program.
+DeskFlip checks this repository's releases every six hours and picks the highest version number. It downloads `DeskFlip.zip` over HTTPS, compares it with the SHA-256 GitHub lists for it, renames the running program and puts the new one in its place. If any step fails, the old one goes back. "Update every PC" tells the others to fetch it from GitHub themselves, so one PC can't hand another a modified program.
 
 ## The source
 

@@ -1,8 +1,18 @@
 # Changelog
 
+## 4.0.1
+
+- Typing in another PC's window always goes to that window, even if something else there steps in front.
+- Ctrl, Shift and Alt work with the first click, and with scrolling over a window that isn't in front.
+- Leaving with Alt+Tab no longer opens the other program's menu bar.
+- Caps Lock and Num Lock stay in step between PCs.
+- Emoji, dictation and text typed by password managers arrive.
+- A busy program no longer slows the pointer down.
+- Opening a window from Desk view gives it the keyboard straight away.
+
 ## 4.0.0
 
-**Install this one by hand on every PC.** Earlier versions can't update themselves or talk to this one. Your names, pairing code and layouts are kept.
+**Install this one by hand on every PC.** Versions before 4 can't update themselves or talk to this one. Your names, pairing code and layouts are kept.
 
 - PCs on your Tailscale account connect by themselves, wherever they are.
 - PCs with no cable to your monitors work too: open their whole screen on a monitor, or single windows and apps.

@@ -33,6 +33,9 @@ jobs:
         with:
           name: start-up check
           path: smoke/
+      - name: An older copy updates itself to this one
+        shell: pwsh
+        run: ./tests/update.ps1
       - name: Package
         shell: pwsh
         run: |
@@ -61,11 +64,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs | head -1)
-          if gh release view "v$v" >/dev/null 2>&1; then echo "::error::Version $v is already released. Raise the number in src/Update.cs first."; exit 1; fi
           # This version's part of the changelog becomes the release notes.
           awk -v v="## $v" '$0 == v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "::error::CHANGELOG.md has nothing for $v"; exit 1; }
-          gh release create "v$v" DeskFlip.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            # Made by hand on the Releases page: add the program to it. One that already has it is left alone.
+            if gh release view "v$v" --json assets --jq '.assets[].name' | grep -qx DeskFlip.zip; then
+              echo "::error::Version $v is already released. Raise the number in src/Update.cs first."; exit 1
+            fi
+            gh release upload "v$v" DeskFlip.zip
+          else
+            gh release create "v$v" DeskFlip.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
+          fi
   update:
     needs: release
     uses: ./.github/workflows/update-check.yml
