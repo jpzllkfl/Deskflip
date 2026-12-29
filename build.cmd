@@ -11,7 +11,7 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist out mkdir out
-set "OPT=/nologo /noconfig /unsafe+ /optimize+ /platform:x64 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll"
+set "OPT=/nologo /noconfig /unsafe+ /optimize+ /platform:x64 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll"
 
 echo Building DeskFlip...
 "%CSC%" %OPT% /target:winexe /win32manifest:app.manifest /out:out\DeskFlip.exe src\*.cs || exit /b 1

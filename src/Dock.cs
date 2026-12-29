@@ -69,7 +69,7 @@ namespace DeskFlip
 
         void Unfold(Rectangle m, int s)
         {
-            mon = m; slot = s; tab.Hide(); pcs = eng.PCs(); foreach (Peer p in eng.Far()) pcs.Add(p.Name); Theme.Know(pcs);
+            mon = m; slot = s; tab.Hide(); pcs = eng.PCs(); foreach (Peer p in eng.Far()) pcs.Add(p.Name); foreach (string s0 in eng.Sleepers()) pcs.Add(s0); Theme.Know(pcs);
             pcs.Sort(delegate(string a, string b) { bool fa = eng.IsFar(a), fb = eng.IsFar(b); return fa != fb ? fa.CompareTo(fb) : StringComparer.OrdinalIgnoreCase.Compare(a, b); });
             W = Pad + pcs.Count * (TW + 8) + 118 + 104 + (tray.Updates.Ready ? 96 : 0) + Pad; H = TH + 2 * Pad; Size z = new Size((int)(W * K), (int)(H * K));
             Bounds = new Rectangle(m.X + (m.Width - z.Width) / 2, m.Y, z.Width, z.Height); using (System.Drawing.Drawing2D.GraphicsPath g = Theme.Round(new RectangleF(0, -20 * K, z.Width, z.Height + 20 * K), 16 * K)) Region = new Region(g);
@@ -78,8 +78,11 @@ namespace DeskFlip
         }
         void Fold() { Hide(); dropOn = ""; held = IntPtr.Zero; lock (gate) tiles.Clear(); }
 
+        static bool Has(Peer p, int f) { return p != null && (p.State & f) != 0; }
+        void Pick(string pc) { Fold(); if (Has(eng.Net.Find(pc), PcState.Locked)) eng.Unlock(pc, slot); else eng.ShowPc(pc, slot); }
         string Where(string pc)
         {
+            Peer q = eng.Net.Find(pc); if (q == null && !Theme.Same(pc, eng.Cfg.Name)) return "Click to wake"; if (Has(q, PcState.Locked)) return Has(q, PcState.CanUnlock) ? "Locked. Click to sign in" : "Locked"; if (Has(q, PcState.Dark)) return "Screen off";
             if (eng.IsFar(pc)) { string on = eng.Portals.ScreenOn(slot); if (on != null && Theme.Same(on, pc)) return "Showing here"; Peer p = eng.Net.Find(pc); return p != null && p.Tail ? "Over Tailscale" : "On your network"; }
             string[] o = eng.CurrentLayout.Owners; List<string> l = new List<string>(); if (slot >= 0 && slot < o.Length && Theme.Same(o[slot], pc) && eng.Portals.ScreenOn(slot) == null) return "On this screen";
             for (int i = 0; i < o.Length; i++) if (Theme.Same(o[i], pc)) l.Add(o.Length == 2 ? (i == 0 ? "left" : "right") : (i + 1).ToString());
@@ -91,7 +94,7 @@ namespace DeskFlip
             float x = Pad;
             foreach (string n in pcs)
             {
-                string pc = n; Color c = Theme.Pc(pc); RectangleF r = R(x, Pad, TW, TH); int st = Click_("pc" + pc, r, delegate { Fold(); eng.ShowPc(pc, slot); }, 10); bool here = Where(pc) == "On this screen" || Where(pc) == "Showing here", drop = Theme.Same(dropOn, pc);
+                string pc = n; Color c = Theme.Pc(pc); RectangleF r = R(x, Pad, TW, TH); int st = Click_("pc" + pc, r, delegate { Pick(pc); }, 10); string far = eng.Portals.ScreenOn(slot); string[] own = eng.CurrentLayout.Owners; bool here = far != null ? Theme.Same(far, pc) : slot >= 0 && slot < own.Length && Theme.Same(own[slot], pc), drop = Theme.Same(dropOn, pc);
                 Box(r, drop ? Theme.Mix(Theme.Panel, c, .5) : here ? Theme.Mix(Theme.Panel, c, .28) : st > 0 ? Theme.Raised : Theme.Panel, 10, here || drop ? (Color?)c : null, 1.5f); Box(R(r.X + 12, r.Y + 14, 5, TH - 28), c, 2.5f);
                 Text_(pc, R(r.X + 28, r.Y + 9, TW - 38, 22), 15, Theme.Text, true); Text_(drop ? "Send it here" : Where(pc), R(r.X + 28, r.Y + 31, TW - 38, 20), 12.5f, Theme.Muted); x += TW + 8;
             }

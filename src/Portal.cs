@@ -64,6 +64,9 @@ namespace DeskFlip
         }
         public Portal Get(string key) { lock (all) { Portal p; return key != null && all.TryGetValue(key, out p) ? p : null; } }
         public Portal Of(IntPtr h) { lock (all) foreach (Portal p in all.Values) if (p.Hwnd == h) return p; return null; }
+        // The PC whose window or screen is being used here, or null.
+        public string InFront() { Portal p = Of(Native.GetForegroundWindow()); return p == null ? null : p.From.Name; }
+        public bool Uses(string pc) { lock (all) foreach (Portal p in all.Values) if (Layout.Same(p.From.Name, pc)) return true; return false; }
         // The PC whose whole screen is filling one of ours, or null.
         public string ScreenOn(int slot) { Portal p = ScreenAt(slot); return p == null ? null : p.From.Name; }
         public Portal ScreenAt(int slot)

@@ -101,7 +101,7 @@ namespace DeskFlip
         }
     }
 
-    class Engine
+    partial class Engine
     {
         public readonly Config Cfg;
         public readonly IMonitorControl Monitors;
@@ -161,6 +161,7 @@ namespace DeskFlip
             Net.Start();
             if (Windows != null) Windows.Start();
             if (Hands != null) Hands.Start();
+            Thread pw = new Thread(PowerLoop); pw.IsBackground = true; pw.Name = "power"; pw.Start();
         }
 
         static void Spin(BlockingCollection<Action> q, string name)
@@ -188,7 +189,7 @@ namespace DeskFlip
         {
             Packet p = new Packet(Msg.Hello);
             p.W.Write(Cfg.Name); p.W.Write(Cfg.KeyboardHere); p.W.Write(Wire.Join(Cfg.Wires));
-            p.W.Write(Interlocked.Read(ref version)); p.W.Write(Cfg.Port); p.W.Write(System.Windows.Forms.Application.ProductVersion);
+            p.W.Write(Interlocked.Read(ref version)); p.W.Write(Cfg.Port); p.W.Write(System.Windows.Forms.Application.ProductVersion); p.W.Write(MyMacs());
             return p;
         }
 
@@ -317,7 +318,7 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14;
         public void Do(int code)
         {
             if (code < Picker) { RunSceneAsync(code); return; }
@@ -334,6 +335,7 @@ namespace DeskFlip
         void DoHere(int code)
         {
             if (code == Picker && ShowPicker != null) ShowPicker();
+            if (code == CtrlAltDel) CtrlAltDelHere();
             if (code == SendWindow && SendWindowHere != null) SendWindowHere();
         }
         public Action SendWindowHere;
@@ -454,6 +456,7 @@ namespace DeskFlip
                     if (offlineTry != spec || (DateTime.UtcNow - offlineAt).TotalSeconds > 4)
                     {
                         offlineTry = spec; offlineAt = DateTime.UtcNow;
+                        if (WakeFor(w, spec)) return;
                         Tell(w + " isn't answering", "Press again to switch the screens anyway."); return;
                     }
                 }
@@ -562,6 +565,7 @@ namespace DeskFlip
             }
             else
             {
+                Peer to = Net.Find(f); if (to != null && (to.State & PcState.Locked) != 0) Hint(to);
                 if (Cfg.KeyboardHere && Cfg.ShareInput)
                 {
                     if (!Same(old, f)) { Peer o = Net.Find(old); if (o != null) o.Send(new Packet(Msg.Release)); }
@@ -704,6 +708,8 @@ namespace DeskFlip
 
         void OnJoined(Peer p)
         {
+            SendMine(p); { bool z; asleep.TryRemove(p.Name, out z); }
+            if (p.Macs != "" && IsNear(p)) { bool same; lock (Cfg.Macs) { string m; same = Cfg.Macs.TryGetValue(p.Name, out m) && m == p.Macs; Cfg.Macs[p.Name] = p.Macs; } if (!same) Cfg.Save(); }
             if (!IsNear(p)) { Hud(p.Name + " is connected", "Its windows and apps are in Desk view.", false); if (PeersChanged != null) PeersChanged(); return; }
             p.WasNear = true;
             Remember(p);
@@ -712,7 +718,7 @@ namespace DeskFlip
             {
                 AddScenes(p.Name);
                 if (p.KeyboardHere && TwoKeyboards != null) TwoKeyboards();
-                SendState(p); SendScenes();
+                bool restored = BringBack(p.Name); SendState(p); SendScenes(); if (restored && back.ContainsKey(p.Name)) back[p.Name].Version = version;
                 // It dropped while in use and nothing changed since: hand the keyboard back.
                 if (Same(lostPeer, p.Name) && (DateTime.UtcNow - lostAt).TotalSeconds < 60 && Same(focus, Cfg.Name)) FocusEverywhere(p.Name, -1, 0, 0);
                 lostPeer = "";
@@ -791,6 +797,7 @@ namespace DeskFlip
         {
             if (Portals != null) Portals.PeerGone(p);
             if (Desk != null) Desk.PeerGone(p);
+            if ((p.State & PcState.Asleep) != 0) asleep[p.Name] = true;
             if (controller == p) { controller = null; Injector.ReleaseAll(); }
             if (RemoteTarget == p)
             {
@@ -816,6 +823,12 @@ namespace DeskFlip
                     else { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); }
                     return;
                 case Msg.Release: Injector.ReleaseAll(); return;
+                case Msg.State: { int s = r.ReadInt32(); OnState(p, s); return; }
+                case Msg.Awake:
+                    // Counts as someone using this PC, for as long as the desk is in use. It never unlocks anything.
+                    if (!Cfg.KeepAwake) return;
+                    Native.SetThreadExecutionState(3); if ((mine & PcState.Dark) != 0) Injector.Nudge(); return;
+                case Msg.Sas: if (Cfg.ShareInput && (IsNear(p) || Cfg.ShareWindows)) Secure.CtrlAltDel(); return;
                 case Msg.Scene: Post(delegate { OnScene(r); }); return;
                 case Msg.Focus:
                     Injector.LeftLost = false;

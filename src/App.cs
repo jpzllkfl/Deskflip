@@ -24,6 +24,7 @@ namespace DeskFlip
             Application.SetCompatibleTextRenderingDefault(false);
             string a = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             if (a == "/hand" && args.Length > 1) { try { return HandForm.Main_(args[1]); } catch { return 1; } }
+            int? sec = Secure.Run(args); if (sec != null) return sec.Value;
             if (a == "/install") return Setup.Install();
             if (a == "/uninstall") return Setup.Uninstall();
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Write("Crash: " + e.ExceptionObject); };
@@ -101,6 +102,7 @@ namespace DeskFlip
 
         public static int Uninstall()
         {
+            if (Secure.Installed) Secure.Disable();
             Run("netsh", "advfirewall firewall delete rule name=\"DeskFlip\"");
             return Run("schtasks", "/Delete /TN " + Task + " /F");
         }
@@ -120,8 +122,17 @@ namespace DeskFlip
 
         class HotWindow : Form
         {
-            public Action<int> Pressed;
-            protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && Pressed != null) Pressed((int)m.WParam); base.WndProc(ref m); }
+            public Action<int> Pressed; public Action<bool> Sleep, Dark;
+            [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int flags);
+            static Guid display = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
+            public void WatchPower() { try { RegisterPowerSettingNotification(Handle, ref display, 0); } catch { } }
+            protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && Pressed != null) Pressed((int)m.WParam);
+                if (m.Msg == 0x218)
+                {
+                    int w = (int)m.WParam; if (w == 4 && Sleep != null) Sleep(true); else if (w == 0x12 && Sleep != null) Sleep(false);
+                    else if (w == 0x8013 && Dark != null && (Guid)System.Runtime.InteropServices.Marshal.PtrToStructure(m.LParam, typeof(Guid)) == display) Dark(System.Runtime.InteropServices.Marshal.ReadByte(m.LParam, 20) == 0);
+                }
+                base.WndProc(ref m); }
         }
 
         public Tray(Config c, IMonitorControl mons)
@@ -144,6 +155,10 @@ namespace DeskFlip
 
             if (cfg.Wires.Count == 0) Log.Write("Learn: " + eng.LearnInputsNow());
             eng.Start();
+            win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };
+            win.Dark = delegate(bool d) { eng.Set(PcState.Dark, d); }; win.WatchPower();
+            SystemEvents.SessionSwitch += delegate(object s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionLock) eng.Set(PcState.Locked, true); else if (e.Reason == SessionSwitchReason.SessionUnlock) eng.Set(PcState.Locked, false); };
+            Secure.Changed += delegate { eng.Set(PcState.CanUnlock, Secure.Ready); eng.Set(PcState.Guarded, Secure.On); UI(delegate { if (main != null) main.Changed(); }); }; Secure.Start();
 
             Mods m = Hotkeys.Parse(cfg.Hotkey);
             if (cfg.KeyboardHere && cfg.ShareInput) { eng.InputHook = new Hook(eng, m); eng.InputHook.Start(); }
@@ -227,7 +242,7 @@ namespace DeskFlip
         public void OpenSettings() { cfg.Save(); Process.Start("notepad.exe", "\"" + Config.FilePath + "\""); }
         public void OpenLog() { Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); }
         public void Restart() { Process.Start(Application.ExecutablePath, "/restart"); Quit(); }
-        public void Quit() { icon.Visible = false; Updates.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
+        public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
 
         static Icon Draw(bool live)
         {

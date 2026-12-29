@@ -67,7 +67,8 @@ namespace DeskFlip
         public bool KeyboardHere;
         public bool ShareInput = true, ShareClipboard = true, CrossEdges = true;
         public bool ShareFiles = true, ShareWindows = true, BringWindows = true;
-        public bool UseTailscale = true, AutoUpdate = true, Dock = true, Tips = true;
+        public bool UseTailscale = true, AutoUpdate = true, Dock = true, Tips = true, KeepAwake = true;
+        public readonly Dictionary<string, string> Macs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public int MaxFileMB = 2048;
         public string Hotkey = "ctrl+alt";
         public int Port = 47800;
@@ -136,6 +137,8 @@ namespace DeskFlip
                 else if (kl == "use_tailscale") c.UseTailscale = Yes(v);
                 else if (kl == "auto_update") c.AutoUpdate = Yes(v);
                 else if (kl == "dock") c.Dock = Yes(v);
+                else if (kl == "keep_awake") c.KeepAwake = Yes(v);
+                else if (kl.StartsWith("mac.")) { if (v != "") c.Macs[k.Substring(4)] = v; }
                 else if (kl == "tips") c.Tips = Yes(v);
                 else if (kl == "max_file_mb") { if (int.TryParse(v, out n) && n > 0) c.MaxFileMB = n; }
                 else if (kl == "hotkey") c.Hotkey = v;
@@ -175,6 +178,8 @@ namespace DeskFlip
             b.AppendLine("auto_update = " + YN(AutoUpdate));
             b.AppendLine("; The bar with your PCs that drops down from the top of the screen.");
             b.AppendLine("dock = " + YN(Dock));
+            b.AppendLine("; While you're using one PC on this desk, keep the others awake too.");
+            b.AppendLine("keep_awake = " + YN(KeepAwake));
             b.AppendLine("tips = " + YN(Tips));
             b.AppendLine("; Move the mouse between PCs at the screen edge in split scenes.");
             b.AppendLine("cross_edges = " + YN(CrossEdges));
@@ -196,6 +201,7 @@ namespace DeskFlip
             b.AppendLine("; Written by DeskFlip. The pairing code is encrypted for this Windows user.");
             b.AppendLine("pairing = " + Protect(PairingCode));
             foreach (KeyValuePair<string, List<Wire>> p in KnownPeers) b.AppendLine("peer." + p.Key + " = " + Wire.Join(p.Value));
+            lock (Macs) foreach (KeyValuePair<string, string> m in Macs) b.AppendLine("mac." + m.Key + " = " + m.Value);
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, b.ToString());
             if (File.Exists(FilePath)) File.Delete(FilePath);

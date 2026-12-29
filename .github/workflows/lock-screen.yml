@@ -1,0 +1,16 @@
+name: Lock screen
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Secure.cs', 'tests/unlock.ps1', 'tests/UnlockTest.cs']
+permissions:
+  contents: read
+jobs:
+  unlock:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lock it, then unlock it from the keyboard
+        shell: pwsh
+        run: ./tests/unlock.ps1

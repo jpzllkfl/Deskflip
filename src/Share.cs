@@ -306,6 +306,8 @@ namespace DeskFlip
             if (t == Msg.WinFocus && !r.ReadBoolean()) { Injector.ReleaseAll(); eng.SendClipboardTo(p.Name); return; }
             if (s == null) return;
             Hot = Environment.TickCount;
+            // Typing meant for a program must not land in a password box that has come up over it.
+            if (Secure.On && !s.Screen && t != Msg.WinHome) return;
             switch (t)
             {
                 case Msg.WinFocus: hovered = h; Raise(h, true); break;
@@ -677,6 +679,7 @@ namespace DeskFlip
 
         bool FromDesktop(Native.RECT at, int cw, int chh)
         {
+            if (Secure.On) return Secure.Frame(at.Left, at.Top, cw, chh, bits);
             IntPtr screen = Native.GetDC(IntPtr.Zero);
             bool ok = Native.BitBlt(dc, 0, 0, cw, chh, screen, at.Left, at.Top, 0x00CC0020 | 0x40000000);
             Native.ReleaseDC(IntPtr.Zero, screen); Native.GdiFlush(); return ok;

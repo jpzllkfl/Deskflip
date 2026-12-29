@@ -26,6 +26,7 @@ namespace DeskFlip
 
         static void Send(Native.INPUT i)
         {
+            if (Secure.On && Secure.Send(i)) return;
             Native.SendInput(1, new Native.INPUT[] { i }, Marshal.SizeOf(typeof(Native.INPUT)));
         }
 
@@ -83,6 +84,7 @@ namespace DeskFlip
         public static bool IsLock(uint vk) { return vk == 0x14 || vk == 0x90; }
         public static void MatchLocks(byte want)
         {
+            if (Secure.On) return;      // can't be read there; the password box shows a warning of its own
             int d = Locks() ^ want;
             lock (gate) { if ((d & 1) != 0) { RawKey(0x14, 0x3A, false, false); RawKey(0x14, 0x3A, false, true); } if ((d & 2) != 0) { RawKey(0x90, 0x45, true, false); RawKey(0x90, 0x45, true, true); } }
         }
@@ -122,9 +124,10 @@ namespace DeskFlip
         {
             lock (gate)
             {
-                if (unchecked(Environment.TickCount - lastTick) > 100)
+                // Windows won't say where the pointer is on a lock screen.
+                if (unchecked(Environment.TickCount - lastTick) > 100 && !Secure.On)
                 {
-                    Native.POINT p; Native.GetCursorPos(out p); curX = p.X; curY = p.Y;
+                    Native.POINT p; if (Native.GetCursorPos(out p)) { curX = p.X; curY = p.Y; }
                 }
                 return new Point(curX + dx, curY + dy);
             }
@@ -202,7 +205,7 @@ namespace DeskFlip
             return (m & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0 ? Mods.Ctrl | Mods.Alt : m;
         }
         // Codes for Engine.Do, or -1. 1-9 are scenes, 0 (Home) brings everything back.
-        public static readonly uint[] Extra = { 0x30, 0x21, 0x22, 0x0D };      // 0, Page Up, Page Down, Enter
+        public static readonly uint[] Extra = { 0x30, 0x21, 0x22, 0x0D, 0x23 };      // 0, Page Up, Page Down, Enter, End
         public static int Slot(uint vk)
         {
             if (vk >= 0x31 && vk <= 0x39) return (int)vk - 0x30;
@@ -235,6 +238,7 @@ namespace DeskFlip
         Native.HookProc kp, mp;
         IntPtr kh, mh;
         Peer lockedTo;
+        public volatile int LastTick = Environment.TickCount;      // of the last real key or movement
         public volatile bool LeftHeld;    // the real button, whatever Windows here has been told
 
         public Hook(Engine e, Mods m) { eng = e; want = m; }
@@ -299,6 +303,7 @@ namespace DeskFlip
 
         bool OnKey(Native.KBDLLHOOKSTRUCT k)
         {
+            LastTick = Environment.TickCount;
             bool up = (k.flags & 0x80) != 0, ext = (k.flags & 1) != 0;
             uint vk = k.vkCode;
             if (Hotkeys.ModOf(vk) != Mods.None) { if (up) held.Remove(vk); else held.Add(vk); }
@@ -358,6 +363,7 @@ namespace DeskFlip
 
         bool OnMouse(int msg, Native.MSLLHOOKSTRUCT m)
         {
+            LastTick = Environment.TickCount;
             Peer t = eng.RemoteTarget;
             uint hi = m.mouseData >> 16;
             uint flag = 0, data = 0;

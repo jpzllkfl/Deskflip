@@ -323,6 +323,12 @@ namespace DeskFlip
             RectangleF s = R(r.Right - 58, y + 19, 44, 24); Box(s, on ? Theme.Text : Theme.Line, 12);
             Box(R(on ? s.Right - 21 : s.X + 3, s.Y + 3, 18, 18), on ? Theme.Back : Theme.Muted, 9);
         }
+        string unlockNote = "";
+        void FlipUnlock()
+        {
+            if (unlockNote == "One moment...") return; bool off = Secure.Installed; unlockNote = "One moment...";
+            ThreadPool.QueueUserWorkItem(delegate { string e = ""; try { if (off) Secure.Disable(); else e = Secure.Enable(); } catch (Exception x) { e = x.Message; } unlockNote = e; if (e != "") Log.Write("Unlock: " + e); try { BeginInvoke((Action)Invalidate); } catch { } });
+        }
         void Options(float y)
         {
             Toggle(0, y, "Move the mouse between PCs", "Push the pointer across the gap", cfg.CrossEdges, delegate { cfg.CrossEdges = !cfg.CrossEdges; });
@@ -333,13 +339,15 @@ namespace DeskFlip
             Toggle(5, y, "Dock", "Rest the mouse on the top edge", cfg.Dock, delegate { cfg.Dock = !cfg.Dock; });
             Toggle(6, y, "Bring stranded windows along", "When this PC gives up a screen", cfg.BringWindows, delegate { cfg.BringWindows = !cfg.BringWindows; });
             Toggle(7, y, "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; });
-            y += 4 * 70 + 8;
+            Toggle(8, y, "Keep my PCs awake together", "While you're using any of them", cfg.KeepAwake, delegate { cfg.KeepAwake = !cfg.KeepAwake; });
+            Toggle(9, y, "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "On. Ctrl+Alt+End is Ctrl+Alt+Del" : "Starting..." : "Adds a Windows service on this PC", Secure.Installed, FlipUnlock);
+            y += 5 * 70 + 6;
             Text_("Version " + Updater.Version, R(28, y, 160, 36), 15, Theme.Text, true); Updater u = tray.Updates;
             float bx = ButtonAt(u.Ready ? "Update every PC" : "Check for updates", 160, y, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready); Text_(u.Note, R(bx + 4, y, W - bx - 32, 36), 13, Theme.Muted);
-            y += 46;
-            Text_("Shortcuts, with Ctrl+Alt held", R(28, y, 400, 24), 15, Theme.Text, true); y += 27;
-            string[] k = { "1 to 9", "Saved layouts", "0", "Desk view", "Home", "All screens to the keyboard PC", "Page Up", "Left screen: next PC", "Page Down", "Right screen: next PC", "Enter", "Send window across, or back" };
-            for (int i = 0; i < k.Length; i += 2) { float x = 28 + i / 2 % 2 * 420, yy = y + i / 4 * 24; Text_(k[i], R(x, yy, 90, 22), 13, Theme.Text, true); Text_(k[i + 1], R(x + 92, yy, 320, 22), 13, Theme.Muted); }
+            y += 40;
+            Text_("Shortcuts, with Ctrl+Alt held", R(28, y, 400, 24), 15, Theme.Text, true); y += 25;
+            string[] k = { "1 to 9", "Saved layouts", "0", "Desk view", "Home", "All screens to the keyboard PC", "Page Up", "Left screen: next PC", "Page Down", "Right screen: next PC", "Enter", "Send window across, or back", "End", "Ctrl+Alt+Del on the PC you're using" };
+            for (int i = 0; i < k.Length; i += 2) { float x = 28 + i / 2 % 2 * 420, yy = y + i / 4 * 22; Text_(k[i], R(x, yy, 90, 22), 13, Theme.Text, true); Text_(k[i + 1], R(x + 92, yy, 320, 22), 13, Theme.Muted); }
             y = H - 50; bx = 28;
             bx = ButtonAt("Settings file", bx, y, tray.OpenSettings); bx = ButtonAt("Log", bx, y, tray.OpenLog); bx = ButtonAt("Show the tips again", bx, y, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); bx = ButtonAt("Restart", bx, y, tray.Restart); ButtonAt("Quit", bx, y, tray.Quit);
         }

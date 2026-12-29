@@ -10,7 +10,7 @@ $hash = (Get-FileHash "$dir/DeskFlip.zip" -Algorithm SHA256).Hash.ToLower()
 $src = "$dir/src"; Copy-Item src $src -Recurse
 (Get-Content "$src/Update.cs" -Raw) -replace 'Version = "[\d.]+"', 'Version = "3.9.0"' | Set-Content "$src/Update.cs"
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$opt = '/nologo', '/noconfig', '/unsafe+', '/platform:x64', '/target:winexe', '/define:UPDATETEST', '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll', '/r:System.IO.Compression.dll'
+$opt = '/nologo', '/noconfig', '/unsafe+', '/platform:x64', '/target:winexe', '/define:UPDATETEST', '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll', '/r:System.IO.Compression.dll', '/r:System.ServiceProcess.dll'
 & $csc @opt /win32manifest:app.manifest "/out:$app\DeskFlip.exe" "$src\*.cs"; if ($LASTEXITCODE) { throw 'build' }
 & $csc @opt /win32manifest:hand.manifest "/out:$app\DeskFlipHand.exe" "$src\*.cs"; if ($LASTEXITCODE) { throw 'build' }
 

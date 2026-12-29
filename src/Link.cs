@@ -16,6 +16,7 @@ namespace DeskFlip
         Act, Claim, Scenes, Seen, Spec, SaveScene, WinMouse, WinButton, WinWheel, WinKey, WinFocus, WinHome, WinRestore, WinCursor, WinSize, WinAsk, WinHit, WinAck, Update,
         Carry, CarryIn, CarryOut, CarryDone,
         PutWin, CloseWin, RaiseWin, Launch, DeskAsk, AppsAsk,
+        State, Awake, Sas,      // older versions ignore these
         BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList }
 
     class VersionException : IOException { public VersionException() : base("different DeskFlip version") { } }
@@ -162,7 +163,8 @@ namespace DeskFlip
         public string Host;
         public bool WasNear;
         public bool Tail;           // reached over Tailscale
-        public string App = "";
+        public string App = "", Macs = "";
+        public volatile int State; public bool Hinted;
         public volatile bool Closed;
         readonly TcpClient tcp;
         readonly SecureChannel ch;
@@ -583,6 +585,7 @@ namespace DeskFlip
             p.Version = r.ReadInt64();
             p.Port = r.ReadInt32();
             p.App = r.ReadString();
+            if (r.BaseStream.Position < r.BaseStream.Length) p.Macs = r.ReadString();
         }
     }
 }
