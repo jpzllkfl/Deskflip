@@ -28,7 +28,7 @@ jobs:
       - name: Start it and see that it stays up
         shell: pwsh
         run: ./tests/smoke.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: start-up check
@@ -43,7 +43,7 @@ jobs:
           Copy-Item out/DeskFlip.exe, out/DeskFlipHand.exe, Install.cmd, Uninstall.cmd, 'docs/Read me.txt' pack
           Compress-Archive pack/* DeskFlip.zip
           Get-FileHash DeskFlip.zip -Algorithm SHA256
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: DeskFlip
           path: DeskFlip.zip

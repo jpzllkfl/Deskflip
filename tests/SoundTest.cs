@@ -11,7 +11,7 @@ namespace DeskFlip { static class SoundTest {
     int jumps = 0, zeros = 0, run = 0, up = 0, lastUp = -1; string where = "", odd = ""; int peak = 0; for (int i = first; i <= last; i += 2) peak = Math.Max(peak, Math.Abs((int)got[i]));
     for (int i = first + 2; i <= last; i += 2) { if (Math.Abs(got[i] - got[i - 2]) > peak * .12) { jumps++; if (jumps <= 12) where += " " + ((i - first) / 2 / 48.0).ToString("0.0"); } if (got[i] == 0) { if (++run == 24) zeros++; } else run = 0; if (got[i - 2] < 0 && got[i] >= 0) { up++; if (lastUp > 0 && Math.Abs((i - lastUp) / 2 - 109) > 2 && odd.Length < 160) odd += " " + ((i - first) / 2 / 48.0).ToString("0.0") + "=" + (i - lastUp) / 2; lastUp = i; } }
     double secs = (last - first) / 2.0 / Sound.Rate, hz = up / secs; Console.WriteLine(name + ": " + secs.ToString("0.00") + " s of tone at " + hz.ToString("0.0") + " Hz, peak " + peak + ", " + jumps + " jumps, " + zeros + " gaps; jumps at ms" + where + "; uneven at ms" + odd);
-    return secs > 3 && Math.Abs(hz - 440) < 30 && jumps + zeros < 7;      // a busy build machine may drop a block or two }
+    return secs > 3 && Math.Abs(hz - 440) < 30 && /* a busy build machine may drop a block or two */ jumps + zeros < 7; }
   static Config Pc(string n, int port, int to) { Config c = new Config(); c.Name = n; c.Port = port; c.PairingCode = "TESTSTESTSTESTSTESTS"; c.IdentityKey = Identity.Create(2048); c.UseTailscale = false; c.Peers.Add("127.0.0.1:" + to); return c; }
   static Friend Know(Config a, Config b) { Friend f = new Friend(); f.Name = b.Name; return a.Friends[Identity.Id(Identity.Public(b.IdentityKey))] = f; }
   // Two DeskFlips on one machine: one asks to hear the other, over the encrypted link.
