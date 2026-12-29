@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.2.0
+
+- **New PCs have to be allowed.** The pairing code or Tailscale only gets a PC as far as asking. Both PCs show the same six digits, and you choose Allow or Block. PCs you were already using carry on by themselves.
+- **Limits for each PC.** Click a PC on the PCs page to choose whether it may use this one's keyboard and mouse, see its windows, read its clipboard, put things on it, exchange files, or hear it. You can also remove a PC, and make a new pairing code.
+- **You can see when a far PC is using this one**, with a button to disconnect it.
+- **Sign in after a restart.** A PC with **Unlock from other PCs** turned on now also answers at the sign-in screen, before anyone has signed in.
+- **Play another PC's sound here.** Turn it on from that PC's page.
+- **Progress for big files**, with the time left and a Stop button, on both PCs.
+- Releases can now be signed with a key that never touches GitHub. Installed copies start insisting on it from the first release that contains the public half.
+- Every PC needs this version to connect. One that's behind shows up on the PCs page with an **Update it** button.
+
 ## 4.1.1
 
 - Teams and other web-based programs move as soon as you drag their title bar. Before, they could take half a second to let go.

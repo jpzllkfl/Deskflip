@@ -442,7 +442,7 @@ namespace DeskFlip
             float ya = y + 4 * h + 24; y = y0;
             Label_("Sleep and sign-in", b, y); y += 28; Surface(R(b, y, w, 2 * h));
             Switch_(R(b, y, w, h), "Keep PCs awake together", "While you're using any of them", cfg.KeepAwake, true, delegate { cfg.KeepAwake = !cfg.KeepAwake; });
-            Switch_(R(b, y + h, w, h), "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "Switch to this PC and type its password" : "Starting..." : "Adds a Windows service to this PC", Secure.Installed, false, FlipUnlock);
+            Switch_(R(b, y + h, w, h), "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "And sign in to it after a restart" : "Starting..." : "Adds a Windows service to this PC", Secure.Installed, false, FlipUnlock);
             y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 2 * h));
             Switch_(R(b, y, w, h), "Dock", "Rest the mouse on the top edge", cfg.Dock, true, delegate { cfg.Dock = !cfg.Dock; });
             Switch_(R(b, y + h, w, h), "Bring stranded windows along", "When this PC gives up a screen", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });

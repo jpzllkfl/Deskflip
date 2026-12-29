@@ -17,6 +17,7 @@
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
 - **Moves files between PCs.** Drag them across and drop them on a folder, or on a PC in the dock.
 - **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
+- **Plays another PC's sound here**, if you want it to.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.
 - **Reaches PCs anywhere with [Tailscale](https://tailscale.com).** Your PCs on the same Tailscale account find each other, with no pairing code and no setup.
 - **Updates itself.** One click updates every connected PC.
@@ -41,7 +42,7 @@ You need Windows 10 or 11 on each PC. For monitor switching, each PC also needs 
 3. Answer two questions: what to call this PC, and whether your keyboard is plugged into it.
 4. Repeat on each PC.
 
-**Connecting them:** with Tailscale signed in to the same account on each PC, they connect by themselves. Without it, PCs on the same network connect with a pairing code, shown on the PCs page of your first one.
+**Connecting them:** with Tailscale signed in to the same account on each PC, they connect by themselves. Without it, PCs on the same network connect with a pairing code, shown on the PCs page of your first one. Either way, the first time a PC connects you're asked to allow it. Check that both PCs show the same six digits. Allowing it on one PC covers the others that are connected.
 
 To remove it, run `Uninstall.cmd`.
 
@@ -67,28 +68,40 @@ To remove it, run `Uninstall.cmd`.
 
 ![Settings](docs/images/settings.png)
 
+## What each PC may do
+
+Click a PC on the PCs page to limit it. For example, your work PC can share your keyboard and screens without being able to read what you copy at home. Each PC decides for itself what others may do to it, so set limits on the PC you want to protect.
+
+![One PC's page, with a switch for each thing it may do](docs/images/pcs.png)
+
+**Remove** cuts a PC off from this one and every other PC that's connected at the time. A PC that's off then needs it removed there too. When a far PC is using this one, a card in the corner says so and lets you disconnect it.
+
 ## Sleep and lock screens
 
 - **While you're using any PC on the desk, the others stay awake.** Turn off **Keep my PCs awake together** if you'd rather they didn't. It doesn't stop a PC from locking.
 - **If a PC goes dark anyway**, its monitor and your mouse go back to a PC that's on. Click the sleeping one in the dock, or switch to it, to wake it. That needs Wake on LAN turned on in that PC's BIOS and network card, and usually a wired connection.
 - **To unlock a PC from the shared keyboard**, turn on **Unlock from other PCs** in the settings of the PC you want to unlock. Then switch to it and type the password. DeskFlip has already sent it Ctrl+Alt+Del. This also covers administrator prompts.
+- **After a restart**, the same setting lets you sign in from another PC. The restarted PC has to reach the network before anyone signs in: a cable does, and so does Wi-Fi that's saved for all users. Over Tailscale, turn on **Run unattended** in its menu.
 - The real `Ctrl+Alt+Del` always goes to the PC the keyboard is plugged into. Windows doesn't let any program change that. `Ctrl+Alt+End` is the one for the PC you're using.
 
 ## Limits
 
-- After a restart, someone has to sign in at the PC itself once. DeskFlip starts when they do.
-- Without **Unlock from other PCs**, another PC's lock screen and administrator prompts can't be controlled.
+- Without **Unlock from other PCs**, another PC's lock screen, sign-in screen and administrator prompts can't be controlled.
+- A disk password or PIN asked for before Windows starts has to be typed at the PC.
 - Protected video, such as Netflix in some browsers, shows black in a window from another PC.
-- Sound stays on the PC that makes it.
+- Another PC's sound still plays on its own speakers too, and arrives about a tenth of a second late. Microphones aren't shared, so take calls on the PC you're sitting at.
 - Files are limited to 2 GB per drag by default. `max_file_mb` in the settings file changes it.
 
 ## Security
 
 - Everything between PCs is encrypted with AES-256 and authenticated with HMAC-SHA256, using fresh keys for each connection.
-- **Paired PCs trust each other completely.** Anyone with your pairing code on your network can control those PCs, so treat it like a password.
-- Over Tailscale, DeskFlip accepts only your own account's devices. Shared, tagged and other people's devices are refused. Anyone who gets into your Tailscale account could reach your PCs, so use two-factor sign-in there.
-- **Unlock from other PCs** is off until you turn it on. It adds a Windows service that runs as the system account, because Windows lets nothing less type on a lock screen, and it allows services to send Ctrl+Alt+Del. The service accepts input only from DeskFlip itself, running as administrator from Program Files, and only while a lock screen or prompt is showing. Passwords are passed along, never stored or logged. Turning it off removes all of it. With it on, any PC you've paired can approve administrator prompts on that PC.
-- Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. You can turn off automatic updates in Settings.
+- **A PC has to be allowed once by someone at one of yours.** Each PC has a key of its own and proves it on every connection, so knowing the pairing code or using a familiar name isn't enough. PCs already in use when you update from 4.1 are allowed without asking, for the first 30 minutes.
+- **An allowed PC can do everything until you limit it**, including letting others in. One with any limit can't let others in. Limits are enforced on the PC they protect.
+- Limits guard against mistakes and snooping, not against someone who already controls the PC they're set on. A PC that may use the keyboard and mouse can, in the end, do whatever you can.
+- Over Tailscale, DeskFlip hears only from your own account's devices. Shared, tagged and other people's devices are refused.
+- **Unlock from other PCs** is off until you turn it on. It adds a Windows service that runs as the system account, because Windows lets nothing less type on a lock screen, and it allows services to send Ctrl+Alt+Del. The service accepts input only from DeskFlip itself, running as administrator from Program Files, and only while a lock screen or prompt is showing. Passwords are passed along, never stored or logged. Turning it off removes all of it. With it on, any PC allowed to use the keyboard and mouse there can approve administrator prompts.
+- For signing in after a restart, the service keeps its own encrypted copy of the settings that only administrators and the system can read. Until someone signs in it serves only the sign-in screen: no files, clipboard or programs, and PCs it doesn't know are refused.
+- Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. Signing does, once it's switched on: see [Releasing](docs/releasing.md). You can turn off automatic updates in Settings.
 - DeskFlip never logs keystrokes or clipboard contents. It contacts GitHub to check for updates, and nothing else outside your own PCs.
 - Security software may flag it, because sharing a keyboard uses the same Windows feature a keylogger would. All the source is here.
 - On a PC your employer owns, check that you're allowed to run it. Clipboard, file and window sharing can each be turned off.
@@ -103,6 +116,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | A monitor jumps back | Turn off automatic input switching in the monitor's menu. |
 | The PCs don't see each other | Check that they run the same version. On a local network, a VPN on either PC may block local traffic. |
 | A Tailscale PC doesn't appear | Check that both PCs are signed in to the same account and that neither is a tagged device. |
+| A PC says it needs an update | Choose **Update it** on the PCs page, or run the newest `Install.cmd` there. |
 | A PC won't wake | Turn on Wake on LAN in its BIOS and in its network card's settings. |
 | Windows bunch up on one screen | The monitor disappears from Windows when it switches away. An HDMI dummy plug fixes that. |
 
@@ -112,9 +126,9 @@ On the Monitors page, **Copy report** collects what's needed to [open an issue](
 
 There's nothing to install. `build.cmd` uses the C# compiler that's already in Windows, and `build.cmd test` runs the tests too. Running `Install.cmd` from a copy of the source builds and installs it.
 
-[How it works](docs/how-it-works.md) explains the design and what each file does. [CHANGELOG.md](CHANGELOG.md) lists what changed.
+[How it works](docs/how-it-works.md) explains the design and what each file does. [CHANGELOG.md](CHANGELOG.md) lists what changed, and [ROADMAP.md](ROADMAP.md) what could come next.
 
-**Releasing:** set the version in `src/Update.cs`, add it to `CHANGELOG.md`, then on GitHub open **Actions**, **Build**, **Run workflow**. That builds, tests and publishes it, and checks that an older copy can update itself to it. Installed copies pick it up within hours.
+**Releasing:** set the version in `src/Update.cs`, add it to `CHANGELOG.md`, then on GitHub open **Actions**, **Build**, **Run workflow**. That builds, tests and publishes it, and checks that an older copy can update itself to it. Installed copies pick it up within hours. [Releasing](docs/releasing.md) covers signing.
 
 ## Licence
 

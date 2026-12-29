@@ -146,7 +146,7 @@ namespace DeskFlip
             readonly Queue<short[]> queue = new Queue<short[]>(); volatile bool stop; readonly string name; public int Played;
             public Player(string n) { name = n; Thread t = new Thread(Play); t.IsBackground = true; t.Name = "speaker"; t.Priority = ThreadPriority.AboveNormal; t.Start(); }
             // Clocks drift and networks bunch things up. More than a fifth of a second behind, skip ahead.
-            public void Add(short[] s) { if (s.Length == 0) return; lock (queue) { queue.Enqueue(s); if (queue.Count > 20) while (queue.Count > 7) queue.Dequeue(); Monitor.Pulse(queue); } }
+            public void Add(short[] s) { if (s.Length == 0) return; lock (queue) { queue.Enqueue(s); if (queue.Count > 20) while (queue.Count > 8) queue.Dequeue(); Monitor.Pulse(queue); } }
             public void Stop() { stop = true; lock (queue) Monitor.PulseAll(queue); }
             void Play()
             {
@@ -161,11 +161,11 @@ namespace DeskFlip
                         while (!stop)
                         {
                             int free = -1, on = 0; for (int i = 0; i < N; i++) { if (busy[i] && (((WAVEHDR)Marshal.PtrToStructure(hdr[i], typeof(WAVEHDR))).flags & 1) != 0) { waveOutUnprepareHeader(h, hdr[i], size); busy[i] = false; } if (busy[i]) on++; else if (free < 0) free = i; }
-                            short[] s = null; lock (queue) { if (on == 0 && !held) flowing = false; if (!flowing && queue.Count >= 5) { flowing = held = true; lead = 0; waveOutPause(h); } if (flowing && free >= 0 && queue.Count > 0) s = queue.Dequeue(); else Monitor.Wait(queue, 4); }
+                            short[] s = null; lock (queue) { if (on == 0 && !held) flowing = false; if (!flowing && queue.Count >= 6) { flowing = held = true; lead = 0; waveOutPause(h); } if (flowing && free >= 0 && queue.Count > 0) s = queue.Dequeue(); else Monitor.Wait(queue, 4); }
                             if (s == null) { if (on == 0 && ++idle > 7500) break; continue; }      // half a minute of nothing: let go, and pick up new speakers next time
                             idle = 0; Marshal.Copy(s, 0, mem[free], s.Length); WAVEHDR w = new WAVEHDR(); w.data = mem[free]; w.len = s.Length * 2; Marshal.StructureToPtr(w, hdr[free], false);
                             if (waveOutPrepareHeader(h, hdr[free], size) != 0 || waveOutWrite(h, hdr[free], size) != 0) break; busy[free] = true; Played++;
-                            if (held && ++lead == 5) { held = false; waveOutRestart(h); }      // start with a full cushion, not one block at a time
+                            if (held && ++lead == 6) { held = false; waveOutRestart(h); }      // start with a full cushion, not one block at a time
                         }
                     }
                     finally { waveOutReset(h); for (int i = 0; i < N; i++) { if (busy[i]) waveOutUnprepareHeader(h, hdr[i], size); Marshal.FreeHGlobal(hdr[i]); Marshal.FreeHGlobal(mem[i]); } waveOutClose(h); }

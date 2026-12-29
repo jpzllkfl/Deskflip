@@ -20,6 +20,8 @@ Windows shows lock screens and administrator prompts on a separate desktop that 
 
 Each side checks that the other end of the pipe is this same program file in Program Files, and the pipe admits only programs running as administrator.
 
+Before anyone has signed in, no app is running. The service then starts the same program in a bare mode, as the system account, that connects to known PCs and offers only the sign-in screen and the keys to use it. The settings it needs are in `service.dat`, encrypted for that machine and readable only by administrators and the system. When someone signs in it tells the others, closes, and the app takes over.
+
 ## Sleep
 
 Each PC tells the others when it's about to sleep, when its screens go dark and when it locks. The keyboard PC decides who owns a monitor. When an owner stops answering for 8 seconds, or says it's going to sleep, its monitors go to a PC that's still there. DeskFlip remembers the layout and restores it if the PC returns within 90 seconds and nothing else has been switched.
@@ -54,11 +56,19 @@ The two halves talk over a named pipe with a random name that only the same user
 - **Local network:** PCs announce themselves by UDP broadcast on port 47800 and connect by TCP. Keys come from the pairing code through PBKDF2.
 - **Tailscale:** DeskFlip asks the Tailscale app for the device list. It connects to devices with the same account ID, and accepts connections only from those addresses. Tailscale has already proved who they are, so no code is needed. Keys are exchanged fresh for each connection.
 
-Each pair of PCs has one connection for input, where delay matters, and separate ones for windows and files.
+Each PC has an RSA key of its own. Once the encrypted link is up, each side signs a value unique to that link, which proves who it is and can't be replayed on another. A PC whose key isn't on the list waits until someone allows it, and nothing else it sends is read. The six digits come from both keys, so they differ if anything sits in between.
+
+What a PC may do is checked where its messages arrive, in `Engine.Permits` and in `Clip.cs`, not where they're sent.
+
+Each pair of PCs has one connection for input, where delay matters, and separate ones for windows, files and sound.
+
+## Sound
+
+The PC that's playing something records its own output, a feature Windows calls loopback, and sends 10 ms at a time. It's sent as is on the local network and squeezed to a quarter over Tailscale. The other PC keeps about 60 ms in hand to ride out bumps, and skips ahead if it falls more than 200 ms behind. Two PCs can't play each other's sound at once, because it would echo.
 
 ## Updates
 
-DeskFlip checks this repository's releases every six hours and picks the highest version number. It downloads `DeskFlip.zip` over HTTPS, compares it with the SHA-256 GitHub lists for it, renames the running program and puts the new one in its place. If any step fails, the old one goes back. "Update every PC" tells the others to fetch it from GitHub themselves, so one PC can't hand another a modified program.
+DeskFlip checks this repository's releases every six hours and picks the highest version number. It downloads `DeskFlip.zip` over HTTPS, compares it with the SHA-256 GitHub lists for it, renames the running program and puts the new one in its place. If any step fails, the old one goes back. "Update every PC" tells the others to fetch it from GitHub themselves, so one PC can't hand another a modified program. If `SignKey` in `Update.cs` is set, the release also needs a signature made with the matching key.
 
 ## The source
 
@@ -73,17 +83,21 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Link.cs` | Discovery, encryption, connections, message types |
 | `Power.cs` | Sleep, waking, handing monitors back, locking |
 | `Secure.cs` | The service and helper for lock screens |
+| `Trust.cs` | Who may connect, and what they may do |
 | `Tail.cs` | Finding PCs on Tailscale |
 | `Share.cs` | Capturing and sending windows and screens |
 | `Portal.cs` | Showing windows from other PCs |
 | `Pixels.cs` | Picture codec and scroll detection |
 | `Hands.cs` | Dragging files, and the helper |
 | `Clip.cs` | Clipboard and file transfer |
+| `Sound.cs` | Playing another PC's sound |
+| `Pills.cs` | Cards in the corner: progress, and who's using this PC |
 | `Apps.cs` | Start menu apps |
 | `Desk.cs` | Desk view |
 | `Dock.cs` | The dock |
 | `Ui.cs` | Settings, setup, on-screen labels |
 | `Update.cs` | Updates, and the version number |
+| `Signing.cs` | Signing releases |
 | `Config.cs`, `Native.cs` | Settings file, Windows calls |
 
 Any change to the messages in `Link.cs` needs a new protocol tag there, so that mismatched versions refuse each other instead of misreading.

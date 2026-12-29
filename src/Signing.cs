@@ -46,14 +46,14 @@ namespace DeskFlip
             Text = "DeskFlip signing"; entry.BorderStyle = BorderStyle.None; entry.BackColor = Theme.Panel; entry.ForeColor = Theme.Text; entry.Font = F(16); entry.CharacterCasing = CharacterCasing.Upper; entry.Location = new Point((int)(50 * K), (int)(212 * K)); entry.Width = (int)(520 * K); entry.Visible = false; Controls.Add(entry); Look();
         }
         void Bg(Action a) { if (busy) return; busy = true; Invalidate(); ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch (Exception e) { note = e.Message; } busy = false; try { BeginInvoke((Action)Invalidate); } catch { } }); }
-        void Look() { Bg(delegate { rel = null; List<Updater.Release> l = Updater.Releases(); foreach (Updater.Release r in l) if (rel == null || r.Version > rel.Version) rel = r; note = ""; }); }
+        void Look() { if (Signing.HasKey) Bg(delegate { rel = null; List<Updater.Release> l = Updater.Releases(); foreach (Updater.Release r in l) if (rel == null || r.Version > rel.Version) rel = r; note = ""; }); }
         protected override void Paint_()
         {
             Text_("Sign releases", R(32, 24, 500, 36), 25, Theme.Text, true); Wrap("Installed copies refuse any update that isn't signed with this key. Keep it on this PC, never on GitHub.", R(32, 62, 556, 44), 13.5f, Theme.Muted);
             if (code != "")
             {
                 Text_("Write this recovery code down", R(32, 126, 556, 26), 17, Theme.Text, true); Wrap("The backup you just saved can't be opened without it, and it won't be shown again. If you lose the key and can't restore it, every PC has to be updated by hand.", R(32, 154, 556, 60), 13.5f, Theme.Muted);
-                Surface(R(32, 226, 556, 64)); Text_(Config.Grouped(Config.NormalizeCode(code)), R(32, 226, 556, 64), 24, Theme.Text, true, Mid); Button("I've written it down", R(32, 310, 190, 40), delegate { code = ""; }, true); return;
+                Surface(R(32, 226, 556, 64)); Text_(Config.Grouped(Config.NormalizeCode(code)), R(32, 226, 556, 64), 24, Theme.Text, true, Mid); Button("I've written it down", R(32, 310, 190, 40), delegate { code = ""; Look(); }, true); return;
             }
             if (!Signing.HasKey)
             {
@@ -77,7 +77,7 @@ namespace DeskFlip
         }
         void Create() { using (SaveFileDialog d = new SaveFileDialog()) { d.Title = "Save a backup of the new key, on a USB stick if you can"; d.FileName = "DeskFlip signing key backup.txt"; if (d.ShowDialog() != DialogResult.OK) return; string f = d.FileName; Bg(delegate { string xml = Identity.Create(3072), c = Config.NewPairingCode(); File.WriteAllText(f, Signing.Backup(xml, c)); Signing.Store(xml); code = c; note = ""; }); } }
         void SaveBackup() { using (SaveFileDialog d = new SaveFileDialog()) { d.FileName = "DeskFlip signing key backup.txt"; if (d.ShowDialog() != DialogResult.OK) return; string f = d.FileName; Bg(delegate { string c = Config.NewPairingCode(); File.WriteAllText(f, Signing.Backup(Signing.Key(), c)); code = c; }); } }
-        void Restore() { using (OpenFileDialog d = new OpenFileDialog()) { if (d.ShowDialog() != DialogResult.OK) return; try { string xml = Signing.Restore(File.ReadAllText(d.FileName), entry.Text); Signing.Store(xml); restoring = entry.Visible = false; entry.Text = ""; note = "Restored."; } catch (Exception e) { note = e.Message; } Invalidate(); } }
+        void Restore() { using (OpenFileDialog d = new OpenFileDialog()) { if (d.ShowDialog() != DialogResult.OK) return; try { string xml = Signing.Restore(File.ReadAllText(d.FileName), entry.Text); Signing.Store(xml); restoring = entry.Visible = false; entry.Text = ""; note = "Restored."; Look(); } catch (Exception e) { note = e.Message; } Invalidate(); } }
         void Sign()
         {
             Updater.Release r = rel; Bg(delegate
