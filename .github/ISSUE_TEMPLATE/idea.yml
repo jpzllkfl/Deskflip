@@ -1,0 +1,6 @@
+name: Idea
+description: Suggest something
+body:
+  - type: textarea
+    attributes: { label: What would you like to do? }
+    validations: { required: true }

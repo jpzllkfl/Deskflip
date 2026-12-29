@@ -1,0 +1,22 @@
+DESKFLIP
+All your Windows PCs as if they were one.
+
+INSTALL
+1. Extract this zip.
+2. Run Install.cmd on every PC and approve the administrator prompt.
+3. Answer two questions. That's it.
+
+PCs signed in to the same Tailscale account connect by themselves. Others on
+your network connect with the pairing code from your first PC.
+
+Moving from version 3 or older? Install this on every PC. After that, DeskFlip
+updates itself.
+
+USE
+- Rest the mouse on the top edge of a screen for the dock: every PC, one click.
+- Press Ctrl+Alt+0 for Desk view: every window and app, from every PC.
+- Drag windows and files across the gap between screens.
+
+A PC you want to reach has to be on, signed in and unlocked.
+
+Everything else: https://github.com/jpzllkfl/Deskflip

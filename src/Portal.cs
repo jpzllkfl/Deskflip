@@ -1,0 +1,510 @@
+// The PC you're looking at: a real window here, showing a program that runs on another PC.
+// Windows treats it like any other, so moving, resizing, snapping and the taskbar all just work.
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.IO;
+using System.IO.Compression;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace DeskFlip
+{
+    class PortalHost
+    {
+        readonly Engine eng; readonly Action<Action> ui;
+        readonly Dictionary<string, Portal> all = new Dictionary<string, Portal>();
+        readonly Dictionary<string, Rectangle> spots = new Dictionary<string, Rectangle>();     // where each window was last time
+        readonly Dictionary<string, int> fills = new Dictionary<string, int>();
+        public void Filling(string key, int slot) { lock (all) if (slot < 0) fills.Remove(key); else fills[key] = slot; }
+        public static int CursorId = 32512;
+
+        public PortalHost(Engine e, Action<Action> onUi) { eng = e; ui = onUi; }
+        public static string Key(string pc, long id) { return pc.ToLowerInvariant() + "/" + id; }
+        public void Remember(string key, Rectangle r) { lock (all) spots[key] = r; }
+        public Rectangle LastSpot(string key) { lock (all) { Rectangle r; return spots.TryGetValue(key, out r) ? r : Rectangle.Empty; } }
+
+        // On the network thread.
+        public void OnBulk(Peer p, Msg t, BinaryReader r)
+        {
+            long id = r.ReadInt64(); string key = Key(p.Name, id);
+            if (t == Msg.WinOpen)
+            {
+                Portal.Spec s = new Portal.Spec();
+                s.Title = r.ReadString(); s.Popup = r.ReadBoolean(); long parent = r.ReadInt64(); s.Parent = parent == 0 ? null : Key(p.Name, parent);
+                s.W = r.ReadInt32(); s.H = r.ReadInt32(); s.Put = Put.Read(r); s.Grab = r.ReadBoolean(); s.Gx = r.ReadInt32(); s.Gy = r.ReadInt32(); s.Max = r.ReadBoolean();
+                s.App = r.ReadString(); s.Icon = r.ReadBytes(Math.Min(r.ReadInt32(), 200000));
+                // A screen that was filling a monitor when the connection dropped goes back to filling it.
+                int filled; lock (all) if (id < 0 && s.Put.Slot < 0 && fills.TryGetValue(key, out filled)) { s.Put.Slot = filled; s.Put.X = s.Put.Y = 0; s.Put.W = s.Put.H = 1; }
+                Portal old; lock (all) if (all.TryGetValue(key, out old)) all.Remove(key);
+                ui(delegate { if (old != null) old.Finish(); Portal n = new Portal(eng, p, id, key, s, this); lock (all) all[key] = n; n.Begin(); });
+                return;
+            }
+            Portal w = null;
+            for (int i = 0; i < 100 && w == null; i++) { w = Get(key); if (w == null) System.Threading.Thread.Sleep(10); }  // still being created
+            if (w == null) return;
+            if (t == Msg.WinTiles) w.Tiles(r);
+            else if (t == Msg.WinTitle) { string s = r.ReadString(); ui(delegate { w.SetTitle(s); }); }
+            else if (t == Msg.WinPut) { Put put = Put.Read(r); ui(delegate { w.Put_(put); }); }
+            else if (t == Msg.WinState) { int st = r.ReadByte(); ui(delegate { w.State(st); }); }
+            else if (t == Msg.WinPlace)
+            {
+                int x = r.ReadInt32(), y = r.ReadInt32(), cw = r.ReadInt32(), ch = r.ReadInt32(); bool min = r.ReadBoolean();
+                ui(delegate { w.Place(x, y, cw, ch, min); });
+            }
+            else if (t == Msg.WinClose) { lock (all) all.Remove(key); ui(w.Finish); }
+        }
+        public void OnHit(Peer p, BinaryReader r)
+        {
+            Portal w = Get(Key(p.Name, r.ReadInt64())); int x = r.ReadInt32(), y = r.ReadInt32(), c = r.ReadInt32();
+            if (w != null) ui(delegate { w.Hit(x, y, c); });
+        }
+        public Portal Get(string key) { lock (all) { Portal p; return key != null && all.TryGetValue(key, out p) ? p : null; } }
+        public Portal Of(IntPtr h) { lock (all) foreach (Portal p in all.Values) if (p.Hwnd == h) return p; return null; }
+        // The PC whose whole screen is filling one of ours, or null.
+        public string ScreenOn(int slot) { Portal p = ScreenAt(slot); return p == null ? null : p.From.Name; }
+        public Portal ScreenAt(int slot)
+        {
+            Layout l = eng.CurrentLayout; lock (all) foreach (Portal p in all.Values) { if (!p.Screen_ || !p.Fills) continue; Native.RECT r; if (Native.GetWindowRect(p.Hwnd, out r) && l.SlotAt((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2) == slot) return p; }
+            return null;
+        }
+        public Portal HoldingFrom(Peer p) { lock (all) foreach (Portal w in all.Values) if (w.From == p && w.Pressed) return w; return null; }
+        public List<Portal> Windows() { lock (all) { List<Portal> l = new List<Portal>(); foreach (Portal p in all.Values) if (!p.Popup) l.Add(p); return l; } }
+
+        public void PeerGone(Peer p)
+        {
+            List<Portal> l = new List<Portal>();
+            lock (all) foreach (string k in new List<string>(all.Keys)) if (all[k].From == p) { l.Add(all[k]); all.Remove(k); }
+            ui(delegate { foreach (Portal f in l) f.Finish(); });
+        }
+        // Sends the active window back to its own PC. False if the active window isn't from another PC.
+        public bool SendHome()
+        {
+            Portal f = Form.ActiveForm as Portal;
+            if (f == null) return false;
+            f.GoHome(false, 0, 0, new Put()); return true;
+        }
+        public int Count { get { lock (all) return all.Count; } }
+    }
+
+    unsafe class Portal : Form
+    {
+        public class Spec { public string Title, Parent, App; public bool Popup, Grab, Max; public int W, H, Gx, Gy; public Put Put; public byte[] Icon; }
+
+        public readonly Peer From; public readonly long Id; public readonly bool Popup; public readonly IntPtr Hwnd;
+        public readonly bool Screen_;       // a whole monitor of the other PC rather than one window
+        readonly string key; readonly Engine eng; readonly PortalHost host; readonly Spec spec;
+        readonly object gate = new object();
+        IntPtr mem; Bitmap bmp; int bw, bh;
+        bool finishing, shown, sizing, minBySource, full; int buttons; Rectangle beforeFull; bool maxBeforeFull;
+        Size remote, asked; int askedTick;
+        readonly System.Windows.Forms.Timer settle = new System.Windows.Forms.Timer();
+
+        public Portal(Engine e, Peer from, long i, string k, Spec s, PortalHost h)
+        {
+            eng = e; From = from; Id = i; key = k; host = h; spec = s; Popup = s.Popup; Screen_ = WindowShare.IsScreen(new IntPtr(i)); remote = new Size(s.W, s.H);
+            StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
+            SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+            FormBorderStyle = Popup ? FormBorderStyle.None : FormBorderStyle.Sizable;
+            ShowInTaskbar = !Popup; TopMost = Popup;
+            SetTitle(s.Title);
+            if (s.Icon.Length > 0) try { using (Bitmap b = new Bitmap(new MemoryStream(s.Icon))) Icon = System.Drawing.Icon.FromHandle(b.GetHicon()); } catch { }
+            Hwnd = Handle;
+            if (!Popup)
+            {
+                Shell.SetAppId(Hwnd, "DeskFlip." + from.Name + "." + (s.App == "" ? i.ToString() : Path.GetFileNameWithoutExtension(s.App)));
+                // A thin border in the PC's colour is the only sign it isn't local.
+                try { Color c = Theme.Pc(from.Name); int v = c.R | c.G << 8 | c.B << 16, round = 2; Native.DwmSetWindowAttribute(Hwnd, 34, ref v, 4); Native.DwmSetWindowAttribute(Hwnd, 33, ref round, 4); } catch { }
+                if (Screen_) { Theme.DarkFrame(Hwnd); Icon = Tray.Mark; }
+                Native.SetWindowPos(Hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x20 | 0x17);     // drop the standard frame
+            }
+            settle.Interval = 45; settle.Tick += delegate { settle.Stop(); AskSize(); };
+        }
+        public void SetTitle(string t) { Text = t; }
+        protected override bool ShowWithoutActivation { get { return Popup || eng.Arranging; } }
+        protected override CreateParams CreateParams
+        { get { CreateParams c = base.CreateParams; if (Popup) c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+
+        public void Finish()
+        {
+            if (!Popup && shown && !finishing && WindowState != FormWindowState.Minimized) host.Remember(key, Native.IsZoomed(Hwnd) ? RestoreBounds : full ? beforeFull : Bounds);
+            finishing = true; settle.Stop(); Close(); Dispose();
+        }
+        protected override void Dispose(bool d)
+        {
+            base.Dispose(d); if (d) settle.Dispose();
+            lock (gate) { if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
+        }
+
+        // ---- appearing
+
+        public void Begin()
+        {
+            if (Popup) return;      // shown when its position arrives
+            Layout l = eng.CurrentLayout; Size size = remote;
+            if (spec.Grab)
+            {
+                eng.Grab(Hwnd, delegate { try { Invoke((Action)delegate { Native.POINT c; Native.GetCursorPos(out c); Go(new Rectangle(c.X - Math.Min(spec.Gx, size.Width - 10), c.Y - spec.Gy, size.Width, size.Height)); hit = 2; hitAt = new Point(c.X - Bounds.X, c.Y - Bounds.Y); }); WindowShare.Raise(Hwnd, true); } catch { } System.Threading.Thread.Sleep(20); });
+                return;
+            }
+            Rectangle r = spec.Put.On(l, size), last = host.LastSpot(key);
+            if (r.IsEmpty && last.Width > 0 && l.IsVisible(last.X + last.Width / 2, last.Y + 10)) r = last;
+            if (r.IsEmpty)
+            {
+                Put mid = new Put(); Native.POINT c; Native.GetCursorPos(out c); mid.Slot = l.SlotAt(c.X, c.Y);
+                if (mid.Slot < 0 || !l.Mine(mid.Slot)) for (int i = 0; i < l.Owners.Length; i++) if (l.Mine(i)) { mid.Slot = i; break; }
+                r = mid.On(l, size); if (r.IsEmpty) r = new Rectangle(80, 80, size.Width, size.Height);
+            }
+            if (Screen_) { ShowScreen(r, spec.Put.Full); return; }
+            bool max = spec.Max || spec.Put.Full;
+            if (max) { r.Inflate(-r.Width / 8, -r.Height / 8); }
+            Go(r); if (max) WindowState = FormWindowState.Maximized;
+            if (!eng.Arranging) Front();
+        }
+        // Windows doesn't let a background program step forward just by asking.
+        void Front() { WindowShare.Raise(Hwnd, true); Activate(); }
+        // Fills a monitor edge to edge, or sits in an ordinary window in the same shape.
+        void ShowScreen(Rectangle r, bool fill)
+        {
+            Rectangle mon = Screen.FromRectangle(r).Bounds; int at = eng.CurrentLayout.IndexAt(r.X + r.Width / 2, r.Y + r.Height / 2);
+            if (at >= 0) mon = eng.CurrentLayout.Rects[at];
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            if (!fill && !spec.Put.Snap)
+            {
+                double k = Math.Min(1, Math.Min(mon.Width * .7 / remote.Width, mon.Height * .7 / remote.Height)); int w = (int)(remote.Width * k), h = (int)(remote.Height * k);
+                r = new Rectangle(mon.X + (mon.Width - w) / 2, mon.Y + (mon.Height - h) / 2, w, h);
+            }
+            host.Filling(key, fill && at >= 0 ? eng.CurrentLayout.SlotOf[at] : -1);
+            full = fill; FormBorderStyle = fill ? FormBorderStyle.None : FormBorderStyle.Sizable; MaximizeBox = true;
+            Go(fill ? mon : r); if (!eng.Arranging) Front(); Invalidate();
+        }
+        // Where the picture sits in the window: whole, centred, never stretched out of shape.
+        Rectangle Fit()
+        {
+            Size c = ClientSize; if (!Screen_ || bw < 1 || bh < 1 || bw == c.Width && bh == c.Height) return new Rectangle(0, 0, bw, bh);
+            double k = Math.Min(c.Width / (double)bw, c.Height / (double)bh); int w = Math.Max(1, (int)(bw * k)), h = Math.Max(1, (int)(bh * k)); return new Rectangle((c.Width - w) / 2, (c.Height - h) / 2, w, h);
+        }
+        void Go(Rectangle r) { Native.SetWindowPos(Hwnd, IntPtr.Zero, r.X, r.Y, r.Width, r.Height, 0x14); if (!shown) { shown = true; Show(); Top_(); } }
+        void Top_() { Native.SetWindowPos(Hwnd, IntPtr.Zero, 0, 0, 0, 0, 0x13); }
+
+        public void Put_(Put p)
+        {
+            if (Native.IsIconic(Hwnd)) { minBySource = false; Send(Msg.WinRestore, null); }
+            if (Native.IsZoomed(Hwnd) || Native.IsIconic(Hwnd)) WindowState = FormWindowState.Normal;
+            Rectangle r = p.On(eng.CurrentLayout, Size);
+            if (Screen_ && !r.IsEmpty) { spec.Put = p; ShowScreen(r, p.Full); return; }
+            if (r.IsEmpty) { if (!eng.Arranging) Activate(); return; }
+            if (p.Full) { r.Inflate(-r.Width / 8, -r.Height / 8); Go(r); WindowState = FormWindowState.Maximized; } else Go(r);
+            if (eng.Arranging) Top_(); else Front();
+        }
+
+        // Its own maximize button or keyboard shortcut was used over there: do it here instead.
+        public void State(int s)
+        {
+            if (s == 1) WindowState = Native.IsZoomed(Hwnd) ? FormWindowState.Normal : FormWindowState.Maximized;
+            else if (s == 2 && !full)
+            {
+                maxBeforeFull = Native.IsZoomed(Hwnd); if (maxBeforeFull) WindowState = FormWindowState.Normal;
+                beforeFull = Bounds; full = true; TopMost = true; Bounds = Screen.FromControl(this).Bounds;
+            }
+            else if (s == 3 && full) { full = false; TopMost = false; Bounds = beforeFull; if (maxBeforeFull) WindowState = FormWindowState.Maximized; }
+        }
+
+        public void Place(int x, int y, int w, int h, bool min)
+        {
+            if (finishing) return;
+            if (Popup)
+            {
+                Portal par = host.Get(spec.Parent); if (par == null || par.IsDisposed) return;
+                Point o = par.PointToScreen(new Point(x, y)); Bounds = new Rectangle(o.X, o.Y, w, h);
+                if (!shown) { shown = true; Show(); TopMost = true; }
+                return;
+            }
+            if (min != minBySource) { minBySource = min; if (min) WindowState = FormWindowState.Minimized; else if (Native.IsIconic(Hwnd)) Native.ShowWindowAsync(Hwnd, 9); }
+            if (min) return;
+            remote = new Size(w, h);
+            if (Screen_) { Invalidate(); return; }
+            // The program picked a size of its own, such as a minimum. Follow it, unless it's snapped or being dragged.
+            if (shown && !sizing && !full && remote != ClientSize && !Native.IsZoomed(Hwnd) && !Native.IsIconic(Hwnd) && unchecked(Environment.TickCount - askedTick) > 400 && !Snapped()) Go(new Rectangle(Bounds.X, Bounds.Y, w, h));
+            Invalidate();
+        }
+        bool Snapped() { Rectangle a = Screen.FromControl(this).WorkingArea, b = Bounds; return (b.Top == a.Top && b.Bottom == a.Bottom) || (b.Left == a.Left && (b.Top == a.Top || b.Bottom == a.Bottom)) || (b.Right == a.Right && (b.Top == a.Top || b.Bottom == a.Bottom)); }
+
+        void AskSize()
+        {
+            if (Popup || Screen_ || !shown || finishing || full || Native.IsIconic(Hwnd)) return;
+            Size c = ClientSize; if (c == asked && c == remote || c.Width < 40 || c.Height < 20) return;
+            asked = c; askedTick = Environment.TickCount; Send(Msg.WinSize, delegate(BinaryWriter w) { w.Write(c.Width); w.Write(c.Height); });
+        }
+
+        // ---- picture
+
+        public void Tiles(BinaryReader r)
+        {
+            int w = r.ReadInt32(), h = r.ReadInt32();
+            if (w < 1 || h < 1 || w > 8192 || h > 8192) throw new InvalidDataException("bad window size");
+            Rectangle dirty = Rectangle.Empty; bool resized = false;
+            lock (gate)
+            {
+                if (finishing) return;
+                if (w != bw || h != bh)
+                {
+                    IntPtr n = Marshal.AllocHGlobal(new IntPtr((long)w * h * 4)); uint* m = (uint*)n, o = (uint*)mem;
+                    // Start from the old picture so a resize doesn't flash.
+                    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) m[(long)y * w + x] = y < bh && x < bw ? o[(long)y * bw + x] : 0xFF1E1F24;
+                    if (bmp != null) bmp.Dispose(); if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem);
+                    mem = n; bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, mem); bw = w; bh = h; resized = true;
+                }
+                byte kind;
+                while ((kind = r.ReadByte()) != 0)
+                {
+                    int x = r.ReadInt32(), y = r.ReadInt32(), tw = r.ReadInt32(), th = r.ReadInt32(), n = r.ReadInt32();
+                    if (x < 0 || y < 0 || tw < 1 || th < 1 || tw > w - x || th > h - y) throw new InvalidDataException("bad tile");
+                    if (kind == 3) { if (Math.Abs((long)n) >= th) throw new InvalidDataException("bad scroll"); Pixels.Shift((uint*)mem, w, x, y, tw, th, n); }
+                    else
+                    {
+                        if (n < 0 || n > 4100000) throw new InvalidDataException("bad tile");
+                        byte[] b = r.ReadBytes(n);
+                        if (b.Length != n) throw new InvalidDataException("short tile");
+                        if (kind == 4) Photo(b, w, x, y, tw, th);
+                        else
+                        {
+                            if (kind == 2)
+                            {
+                                int max = Pixels.Bound(tw, th), got = 0, k; byte[] full = new byte[max];
+                                using (DeflateStream z = new DeflateStream(new MemoryStream(b), CompressionMode.Decompress)) while (got < max && (k = z.Read(full, got, max - got)) > 0) got += k;
+                                b = full; n = got;
+                            }
+                            Pixels.Decode(b, 0, n, (uint*)mem, w, x, y, tw, th);
+                        }
+                    }
+                    Rectangle t = new Rectangle(x, y, tw, th);
+                    dirty = dirty.IsEmpty ? t : Rectangle.Union(dirty, t);
+                }
+            }
+            Send(Msg.WinAck, null);
+            try { BeginInvoke((Action)delegate { if (resized || Screen_) Invalidate(); else Invalidate(dirty); }); } catch { }
+        }
+
+        void Photo(byte[] b, int w, int x, int y, int tw, int th)
+        {
+            using (Bitmap q = new Bitmap(new MemoryStream(b)))
+            {
+                if (q.Width != tw || q.Height != th) throw new InvalidDataException("bad photo");
+                BitmapData d = q.LockBits(new Rectangle(0, 0, tw, th), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+                try { for (int yy = 0; yy < th; yy++) { uint* f = (uint*)((byte*)d.Scan0 + (long)yy * d.Stride), o = (uint*)mem + (long)(y + yy) * w + x; for (int xx = 0; xx < tw; xx++) o[xx] = f[xx]; } }
+                finally { q.UnlockBits(d); }
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            lock (gate)
+            {
+                Graphics g = e.Graphics; Rectangle c = e.ClipRectangle;
+                if (Screen_)
+                {
+                    Rectangle f = Fit();
+                    using (Region rest = new Region(ClientRectangle)) { if (bmp != null) rest.Exclude(f); using (SolidBrush b = new SolidBrush(Color.Black)) g.FillRegion(b, rest); }
+                    if (bmp == null) return;
+                    g.CompositingMode = CompositingMode.SourceCopy; g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.InterpolationMode = f.Width == bw && f.Height == bh ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear;
+                    g.DrawImage(bmp, f, new Rectangle(0, 0, bw, bh), GraphicsUnit.Pixel); return;
+                }
+                Rectangle pic = Rectangle.Intersect(c, new Rectangle(0, 0, bw, bh));
+                if (pic != c) using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 31, 36))) { if (bw < ClientSize.Width) g.FillRectangle(b, bw, 0, ClientSize.Width - bw, ClientSize.Height); if (bh < ClientSize.Height) g.FillRectangle(b, 0, bh, ClientSize.Width, ClientSize.Height - bh); }
+                if (bmp == null || pic.Width < 1 || pic.Height < 1) return;
+                g.CompositingMode = CompositingMode.SourceCopy; g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;
+                g.DrawImage(bmp, pic, pic, GraphicsUnit.Pixel);
+            }
+        }
+
+        // ---- input
+
+        void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); From.Send(p); }
+        public void GoHome(bool grab, int gx, int gy, Put put) { Send(Msg.WinHome, delegate(BinaryWriter w) { w.Write(grab); w.Write(gx); w.Write(gy); put.Write(w); }); }
+
+        // Menus and dialogs count from the window they belong to, which holds still while they're dragged.
+        Point Spot()
+        {
+            Native.POINT c; Native.GetCursorPos(out c); Portal par = Popup ? host.Get(spec.Parent) : null;
+            Point q = (par ?? this).PointToClient(new Point(c.X, c.Y));
+            if (!Screen_) return q;
+            Rectangle f = Fit(); if (f.Width < 1 || f.Height < 1) return q;
+            return new Point(Math.Max(0, Math.Min(bw - 1, (int)((q.X - f.X) * (double)bw / f.Width))), Math.Max(0, Math.Min(bh - 1, (int)((q.Y - f.Y) * (double)bh / f.Height))));
+        }
+
+        int hit = 1; Point hitAt = new Point(-99, -99);         // what's under the pointer, as told by the program itself
+        bool waiting, waitingUp, waitingDouble; int framePress;
+        static bool Near(Point a, Point b) { return Math.Abs(a.X - b.X) <= 3 && Math.Abs(a.Y - b.Y) <= 3; }
+
+        public void Hit(int x, int y, int code)
+        {
+            hit = code; hitAt = new Point(x, y);
+            if (!waiting) return;
+            waiting = false; Press(code, waitingDouble);
+            if (waitingUp) { waitingUp = false; Release(); }
+        }
+
+        void LeftDown(bool dbl)
+        {
+            Activate(); waitingUp = false;
+            Point p = Spot();
+            if (Popup || Screen_) { Btn(2, 0, true); return; }
+            if (Near(p, hitAt)) { Press(hit, dbl); return; }
+            waiting = true; waitingDouble = dbl; Capture = true;
+            Send(Msg.WinAsk, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); });
+        }
+        void Press(int code, bool dbl)
+        {
+            framePress = 0;
+            if (code == 2 && !full)
+            {
+                if (dbl) { WindowState = Native.IsZoomed(Hwnd) ? FormWindowState.Normal : FormWindowState.Maximized; return; }
+                if (waitingUp) return;
+                // From here Windows moves it: snapping, shaking and restoring from maximized included.
+                Capture = false; Native.ReleaseCapture(); Native.POINT c; Native.GetCursorPos(out c);
+                hitAt = new Point(-99, -99);
+                Native.SendMessage(Hwnd, 0xA1, new IntPtr(2), new IntPtr((c.Y & 0xFFFF) << 16 | (c.X & 0xFFFF)));
+                return;
+            }
+            if (code == 8 || code == 9) { framePress = code; Capture = true; return; }
+            Btn(2, 0, true);
+        }
+        void Release()
+        {
+            if (framePress != 0)
+            {
+                int f = framePress; framePress = 0; Capture = false;
+                if (hit != f) return;
+                WindowState = f == 8 ? FormWindowState.Minimized : Native.IsZoomed(Hwnd) ? FormWindowState.Normal : FormWindowState.Maximized;
+                return;
+            }
+            Btn(4, 0, false);
+        }
+
+        // ---- files dragged in from here, or out from there
+
+        public bool Fills { get { return full; } }
+        public bool Pressed { get { return buttons > 0 || waiting || framePress != 0; } }
+        public int PressId { get { return Injector.PressCount; } }
+        // The files are over there now, held at this same spot; from here on, this window passes on the moves and the drop.
+        public Point TakeOver() { Point p = Point.Empty; Invoke((Action)delegate { WindowShare.Raise(Hwnd, false); p = Spot(); buttons = 1; Capture = true; }); return p; }
+        // The button as far as Windows here knows is already up, so its real release may never reach this window.
+        public void Released() { try { BeginInvoke((Action)delegate { if (buttons > 0) Btn(4, 0, false); }); } catch { } }
+        public void LetGo() { try { Invoke((Action)delegate { buttons = 0; Capture = false; }); } catch { } }
+
+        void Btn(uint flag, uint data, bool down)
+        {
+            if (down) { if (buttons++ == 0) Capture = true; } else { if (buttons == 0) return; if (--buttons == 0) Capture = false; }
+            Point p = Spot();
+            Send(Msg.WinButton, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); w.Write(flag); w.Write(data); });
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            if (Popup || finishing) return;
+            eng.SendClipboardTo(From.Name);
+            Send(Msg.WinFocus, delegate(BinaryWriter w) { w.Write(true); });
+        }
+        protected override void OnDeactivate(EventArgs e)
+        {
+            base.OnDeactivate(e);
+            if (Popup) return;
+            buttons = 0; winKey = false;
+            if (!From.Closed) Send(Msg.WinFocus, delegate(BinaryWriter w) { w.Write(false); });
+        }
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            // From the taskbar: close the real program, which may still ask about unsaved work.
+            if (!finishing && Screen_ && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; GoHome(false, 0, 0, new Put()); return; }
+            if (!finishing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; eng.Command(From.Name, Msg.CloseWin, delegate(BinaryWriter w) { w.Write(Id); }); return; }
+            base.OnFormClosing(e);
+        }
+
+        bool winKey;
+        protected override void WndProc(ref Message m)
+        {
+            int msg = m.Msg; long wp = m.WParam.ToInt64(), lp = m.LParam.ToInt64();
+            uint hi = (uint)(wp >> 16) & 0xFFFF;
+            if (!Popup && !Screen_)
+                switch (msg)
+                {
+                    case 0x83:      // the program draws its own frame, so ours takes no room
+                        if (wp == 0) break;
+                        if (Native.IsZoomed(m.HWnd))
+                        {
+                            Native.RECT r = (Native.RECT)Marshal.PtrToStructure(m.LParam, typeof(Native.RECT));
+                            Rectangle a = Screen.FromRectangle(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)).WorkingArea;
+                            r.Left = a.Left; r.Top = a.Top; r.Right = a.Right; r.Bottom = a.Bottom; Marshal.StructureToPtr(r, m.LParam, false);
+                        }
+                        m.Result = IntPtr.Zero; return;
+                    case 0x84:
+                    {
+                        int x = (short)(lp & 0xFFFF), y = (short)(lp >> 16 & 0xFFFF), e = full || Native.IsZoomed(m.HWnd) ? 0 : 6; Rectangle b = Bounds;
+                        bool l = x < b.Left + e, r = x >= b.Right - e, t = y < b.Top + e, o = y >= b.Bottom - e;
+                        m.Result = new IntPtr(t ? (l ? 13 : r ? 14 : 12) : o ? (l ? 16 : r ? 17 : 15) : l ? 10 : r ? 11 : 1); return;
+                    }
+                    case 0x86: m.LParam = new IntPtr(-1); DefWndProc(ref m); return;     // no frame to repaint
+                    case 0x231: sizing = true; break;
+                    case 0x232: sizing = false; base.WndProc(ref m); AskSize(); return;
+                    case 0x05: base.WndProc(ref m); if (wp != 1) { if (!settle.Enabled) settle.Start(); Invalidate(); } return;
+                    case 0x112: if ((wp & 0xFFF0) == 0xF120 && minBySource) { Send(Msg.WinRestore, null); return; } break;
+                }
+            switch (msg)
+            {
+                case 0x21: if (Popup) { m.Result = new IntPtr(3); return; } break;
+                case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } Send(Msg.WinMouse, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); }); return; }
+                case 0x201: LeftDown(false); return;
+                case 0x203: LeftDown(true); return;
+                case 0x202: if (waiting) waitingUp = true; else Release(); return;
+                case 0x204: case 0x206: if (!Popup) Activate(); Btn(8, 0, true); return;
+                case 0x205: Btn(16, 0, false); return;
+                case 0x207: case 0x209: Btn(32, 0, true); return;
+                case 0x208: Btn(64, 0, false); return;
+                case 0x20B: case 0x20D: Btn(128, hi, true); m.Result = new IntPtr(1); return;
+                case 0x20C: Btn(256, hi, false); m.Result = new IntPtr(1); return;
+                case 0x20A: case 0x20E: Send(Msg.WinWheel, delegate(BinaryWriter w) { w.Write((int)(short)hi); w.Write(msg == 0x20E); }); return;
+                case 0x100: case 0x101: case 0x104: case 0x105:
+                {
+                    uint sc = (uint)(lp >> 16) & 0xFF; bool ext = (lp >> 24 & 1) != 0, up = (msg & 1) != 0; uint vk = (uint)wp;
+                    if (vk == 0x5B || vk == 0x5C) { winKey = !up; base.WndProc(ref m); return; }        // Win shortcuts belong to the PC in front of you
+                    if (winKey && !up) { base.WndProc(ref m); return; }
+                    if (vk == 0x10) vk = sc == 0x36 ? 0xA1u : 0xA0u; else if (vk == 0x11) vk = ext ? 0xA3u : 0xA2u; else if (vk == 0x12) vk = ext ? 0xA5u : 0xA4u;
+                    Send(Msg.WinKey, delegate(BinaryWriter w) { w.Write((ushort)vk); w.Write((ushort)sc); w.Write(ext); w.Write(up); });
+                    return;
+                }
+                case 0x102: case 0x106: return;
+                case 0x14: m.Result = new IntPtr(1); return;
+                case 0x20: if ((lp & 0xFFFF) == 1) { Native.SetCursor(Native.LoadCursor(IntPtr.Zero, new IntPtr(PortalHost.CursorId))); m.Result = new IntPtr(1); return; } break;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    // Gives each window its own taskbar button instead of piling them all under DeskFlip.
+    static class Shell
+    {
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PKEY { public Guid Id; public int Pid; }
+        [StructLayout(LayoutKind.Explicit, Size = 24)] struct PROPVARIANT { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr p; }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore { void GetCount(out uint n); void GetAt(uint i, out PKEY k); void GetValue(ref PKEY k, out PROPVARIANT v); void SetValue(ref PKEY k, ref PROPVARIANT v); void Commit(); }
+        [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, out IPropertyStore s);
+
+        public static void SetAppId(IntPtr h, string id)
+        {
+            try
+            {
+                Guid g = typeof(IPropertyStore).GUID; IPropertyStore s;
+                if (SHGetPropertyStoreForWindow(h, ref g, out s) != 0) return;
+                PKEY k = new PKEY(); k.Id = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.Pid = 5;
+                PROPVARIANT v = new PROPVARIANT(); v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(id.Replace(' ', '_'));
+                s.SetValue(ref k, ref v); s.Commit(); Marshal.FreeCoTaskMem(v.p);
+            }
+            catch { }
+        }
+    }
+}

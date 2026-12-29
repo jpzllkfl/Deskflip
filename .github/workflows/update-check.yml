@@ -1,0 +1,24 @@
+# Run by hand after a release: an older build has to find the release, check it and replace itself.
+name: Check updating
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it as an old version
+        shell: pwsh
+        run: |
+          $f = 'src/Update.cs'; (Get-Content $f -Raw) -replace 'Version = "[\d.]+"', 'Version = "3.9.0"' | Set-Content $f
+          cmd /c build.cmd; if ($LASTEXITCODE) { exit 1 }
+      - name: Let it update itself
+        shell: pwsh
+        run: ./tests/smoke.ps1 -Update
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-check
+          path: smoke/

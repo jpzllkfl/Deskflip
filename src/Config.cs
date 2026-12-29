@@ -1,0 +1,215 @@
+// Settings, stored in %APPDATA%\DeskFlip\deskflip.ini, plus a small log.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace DeskFlip
+{
+    static class Log
+    {
+        static readonly object gate = new object();
+        public static string FilePath { get { return Path.Combine(Config.Dir, "deskflip.log"); } }
+        // Never pass keystrokes or clipboard text to this.
+        public static void Write(string s)
+        {
+            lock (gate)
+            {
+                try
+                {
+                    Directory.CreateDirectory(Config.Dir);
+                    FileInfo f = new FileInfo(FilePath);
+                    if (f.Exists && f.Length > 512 * 1024) { File.Copy(FilePath, FilePath + ".old", true); File.Delete(FilePath); }
+                    File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff ") + s + "\r\n");
+                }
+                catch { }
+            }
+        }
+    }
+
+    // One monitor as seen by one PC: which monitor, and which of its inputs that PC is plugged into.
+    class Wire
+    {
+        public string Serial = "";
+        public int Code;
+
+        public static string Join(List<Wire> w)
+        {
+            List<string> s = new List<string>();
+            foreach (Wire x in w) s.Add(x.Serial + ":" + x.Code);
+            return string.Join(" | ", s.ToArray());
+        }
+        public static List<Wire> Parse(string s)
+        {
+            List<Wire> r = new List<Wire>();
+            foreach (string part in (s ?? "").Split('|'))
+            {
+                string t = part.Trim();
+                int c = t.LastIndexOf(':');
+                int code;
+                if (c < 0 || !int.TryParse(t.Substring(c + 1).Trim(), out code) || code < 0 || code > 255) continue;
+                Wire w = new Wire(); w.Serial = t.Substring(0, c).Trim(); w.Code = code;
+                r.Add(w);
+            }
+            return r;
+        }
+    }
+
+    class Config
+    {
+        public static string Dir = Environment.GetEnvironmentVariable("DESKFLIP_DIR")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskFlip");
+        public static string FilePath { get { return Path.Combine(Dir, "deskflip.ini"); } }
+
+        public string Name = "";
+        public string PairingCode = "";
+        public bool KeyboardHere;
+        public bool ShareInput = true, ShareClipboard = true, CrossEdges = true;
+        public bool ShareFiles = true, ShareWindows = true, BringWindows = true;
+        public bool UseTailscale = true, AutoUpdate = true, Dock = true, Tips = true;
+        public int MaxFileMB = 2048;
+        public string Hotkey = "ctrl+alt";
+        public int Port = 47800;
+        public List<string> Peers = new List<string>();
+        public List<Wire> Wires = new List<Wire>();
+        public SortedDictionary<int, string> Scenes = new SortedDictionary<int, string>();
+        public Dictionary<string, List<Wire>> KnownPeers = new Dictionary<string, List<Wire>>(StringComparer.OrdinalIgnoreCase);
+
+        public static bool Exists { get { return File.Exists(FilePath); } }
+
+        public static string NewPairingCode()
+        {
+            const string abc = "ABCDEFGHJKMNPQRSTVWXYZ23456789ab"; // 32 symbols, last two mapped below
+            byte[] b = new byte[20];
+            using (RandomNumberGenerator g = RandomNumberGenerator.Create()) g.GetBytes(b);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < b.Length; i++)
+            {
+                if (i > 0 && i % 5 == 0) sb.Append('-');
+                char c = abc[b[i] & 31];
+                sb.Append(c == 'a' ? 'U' : c == 'b' ? '0' : c);
+            }
+            return sb.ToString();
+        }
+
+        public static string Grouped(string c) { return c.Length != 20 ? c : c.Substring(0, 5) + "-" + c.Substring(5, 5) + "-" + c.Substring(10, 5) + "-" + c.Substring(15); }
+
+        public static string NormalizeCode(string s)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (char c in (s ?? "").ToUpperInvariant()) if (char.IsLetterOrDigit(c)) sb.Append(c == 'O' ? '0' : c);
+            return sb.ToString();
+        }
+
+        public static string CleanName(string s)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (char c in s ?? "") if (char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_') sb.Append(c);
+            string r = sb.ToString().Trim();
+            return r.Length > 24 ? r.Substring(0, 24).Trim() : r;
+        }
+
+        static bool Yes(string v) { v = v.ToLowerInvariant(); return v == "yes" || v == "true" || v == "1" || v == "on"; }
+        static string YN(bool b) { return b ? "yes" : "no"; }
+
+        public static Config Load()
+        {
+            Config c = new Config();
+            foreach (string raw in File.ReadAllLines(FilePath))
+            {
+                string line = raw.Trim();
+                int eq = line.IndexOf('=');
+                if (line == "" || line[0] == ';' || line[0] == '#' || eq < 1) continue;
+                string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
+                string kl = k.ToLowerInvariant();
+                int n;
+                if (kl == "name") c.Name = CleanName(v);
+                else if (kl == "pairing") c.PairingCode = Unprotect(v);
+                else if (kl == "keyboard_here") c.KeyboardHere = Yes(v);
+                else if (kl == "share_input") c.ShareInput = Yes(v);
+                else if (kl == "share_clipboard") c.ShareClipboard = Yes(v);
+                else if (kl == "cross_edges") c.CrossEdges = Yes(v);
+                else if (kl == "share_files") c.ShareFiles = Yes(v);
+                else if (kl == "share_windows") c.ShareWindows = Yes(v);
+                else if (kl == "bring_windows") c.BringWindows = Yes(v);
+                else if (kl == "use_tailscale") c.UseTailscale = Yes(v);
+                else if (kl == "auto_update") c.AutoUpdate = Yes(v);
+                else if (kl == "dock") c.Dock = Yes(v);
+                else if (kl == "tips") c.Tips = Yes(v);
+                else if (kl == "max_file_mb") { if (int.TryParse(v, out n) && n > 0) c.MaxFileMB = n; }
+                else if (kl == "hotkey") c.Hotkey = v;
+                else if (kl == "port") { if (int.TryParse(v, out n) && n > 0 && n < 65536) c.Port = n; }
+                else if (kl == "peers") { foreach (string p in v.Split(',')) if (p.Trim() != "") c.Peers.Add(p.Trim()); }
+                else if (kl == "inputs") c.Wires = Wire.Parse(v);
+                else if (kl.StartsWith("scene.")) { if (int.TryParse(kl.Substring(6), out n) && n >= 1 && n <= 9 && v != "") c.Scenes[n] = v; }
+                else if (kl.StartsWith("peer.")) c.KnownPeers[k.Substring(5)] = Wire.Parse(v);
+            }
+            return c;
+        }
+
+        readonly object saveLock = new object();
+        public void Save() { lock (saveLock) SaveNow(); }
+        void SaveNow()
+        {
+            Directory.CreateDirectory(Dir);
+            StringBuilder b = new StringBuilder();
+            b.AppendLine("; DeskFlip settings. Edit, save, then choose Restart from the tray menu.");
+            b.AppendLine("name = " + Name);
+            b.AppendLine("; The PC your keyboard and mouse are plugged into. Exactly one PC should say yes.");
+            b.AppendLine("keyboard_here = " + YN(KeyboardHere));
+            b.AppendLine("; Set to no if you use Mouse Without Borders or Deskflow for keyboard and mouse.");
+            b.AppendLine("share_input = " + YN(ShareInput));
+            b.AppendLine("; Copies text and pictures to the PC you switch to. Password manager entries are skipped.");
+            b.AppendLine("share_clipboard = " + YN(ShareClipboard));
+            b.AppendLine("; Copied files come along too, up to this many MB in total.");
+            b.AppendLine("share_files = " + YN(ShareFiles));
+            b.AppendLine("max_file_mb = " + MaxFileMB);
+            b.AppendLine("; Let windows be dragged to, or sent to, another PC's screen.");
+            b.AppendLine("share_windows = " + YN(ShareWindows));
+            b.AppendLine("; When this PC gives up one of its screens, move the windows there to the one it keeps.");
+            b.AppendLine("bring_windows = " + YN(BringWindows));
+            b.AppendLine("; Connect to PCs signed in to the same Tailscale account, wherever they are. No pairing code needed.");
+            b.AppendLine("use_tailscale = " + YN(UseTailscale));
+            b.AppendLine("; Install new versions by itself while nobody is using the PC.");
+            b.AppendLine("auto_update = " + YN(AutoUpdate));
+            b.AppendLine("; The bar with your PCs that drops down from the top of the screen.");
+            b.AppendLine("dock = " + YN(Dock));
+            b.AppendLine("tips = " + YN(Tips));
+            b.AppendLine("; Move the mouse between PCs at the screen edge in split scenes.");
+            b.AppendLine("cross_edges = " + YN(CrossEdges));
+            b.AppendLine("; Hold these with 1-9. Any mix of ctrl, alt, shift, win.");
+            b.AppendLine("hotkey = " + Hotkey);
+            b.AppendLine();
+            b.AppendLine("; Scenes, used on the keyboard PC. One name puts that PC on its monitors.");
+            b.AppendLine("; Two names split them, left | right.");
+            lock (Scenes) foreach (KeyValuePair<int, string> s in Scenes) b.AppendLine("scene." + s.Key + " = " + s.Value);
+            b.AppendLine();
+            b.AppendLine("; This PC's cables, left to right, as monitor:input.");
+            b.AppendLine("; 15 = DisplayPort 1, 16 = DisplayPort 2, 17 = HDMI 1, 18 = HDMI 2, 27 = USB-C on many Dells.");
+            b.AppendLine("inputs = " + Wire.Join(Wires));
+            b.AppendLine();
+            b.AppendLine("; PCs normally find each other. If they can't, list IP addresses here, comma separated.");
+            b.AppendLine("peers = " + string.Join(", ", Peers.ToArray()));
+            b.AppendLine("port = " + Port);
+            b.AppendLine();
+            b.AppendLine("; Written by DeskFlip. The pairing code is encrypted for this Windows user.");
+            b.AppendLine("pairing = " + Protect(PairingCode));
+            foreach (KeyValuePair<string, List<Wire>> p in KnownPeers) b.AppendLine("peer." + p.Key + " = " + Wire.Join(p.Value));
+            string tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, b.ToString());
+            if (File.Exists(FilePath)) File.Delete(FilePath);
+            File.Move(tmp, FilePath);
+        }
+
+        static string Protect(string s)
+        {
+            return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, DataProtectionScope.CurrentUser));
+        }
+        static string Unprotect(string s)
+        {
+            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser)); }
+            catch { return ""; }
+        }
+    }
+}
