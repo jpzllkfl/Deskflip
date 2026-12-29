@@ -13,12 +13,14 @@ try {
   $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
   [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$dir/screen.png")
 } catch { "No picture: $_" }
-$log = Get-Content "$dir/deskflip.log" -Raw; $log
+$log = if (Test-Path "$dir/deskflip.log") { Get-Content "$dir/deskflip.log" -Raw } else { "" }; $log
+Get-Process DeskFlip -ErrorAction SilentlyContinue | ForEach-Object { "Window: " + $_.MainWindowTitle }
 Get-Process DeskFlip*, DeskFlipHand* -ErrorAction SilentlyContinue | Sort-Object Id -Unique | Format-Table Id, Name, StartTime
 $up = @(Get-Process DeskFlip -ErrorAction SilentlyContinue).Count
 Get-Process DeskFlip, DeskFlipHand -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item "$dir/deskflip.ini"      # holds a pairing code
 if ($log -match 'Crash:|UI: ') { throw 'It hit an error' }
+if (-not $log) { throw "It never wrote a log" }
 if ($up -lt 1) { throw 'It stopped running' }
 if ($Update) {
   $v = (Get-Item $exe).VersionInfo.FileVersion; "Now version $v"

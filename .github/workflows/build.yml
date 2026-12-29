@@ -26,6 +26,11 @@ jobs:
       - name: Start it and see that it stays up
         shell: pwsh
         run: ./tests/smoke.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start-up check
+          path: smoke/
       - name: Package
         shell: pwsh
         run: |
@@ -36,9 +41,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DeskFlip
-          path: |
-            DeskFlip.zip
-            smoke/
+          path: DeskFlip.zip
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
