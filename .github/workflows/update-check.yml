@@ -1,6 +1,8 @@
-# Run by hand after a release: an older build has to find the release, check it and replace itself.
+# Runs after each release: an older build has to find the release, check it and replace itself.
 name: Check updating
-on: workflow_dispatch
+on:
+  workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

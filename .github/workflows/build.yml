@@ -1,11 +1,13 @@
 # Every push: build and test on Windows.
-# A tag like v4.1.0: also publish a release, which installed copies pick up by themselves.
+# Actions > Build > Run workflow: also publish the version in src/Update.cs as a release, which installed
+# copies pick up by themselves. Pushing a tag such as v4.1.0 does the same.
 name: Build
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -44,7 +46,7 @@ jobs:
           path: DeskFlip.zip
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -58,6 +60,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          v=$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs | head -1)
+          if gh release view "v$v" >/dev/null 2>&1; then echo "::error::Version $v is already released. Raise the number in src/Update.cs first."; exit 1; fi
           # This version's part of the changelog becomes the release notes.
-          awk -v v="## ${GITHUB_REF_NAME#v}" 'index($0, v) == 1 {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" DeskFlip.zip --title "DeskFlip ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          awk -v v="## $v" '$0 == v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "::error::CHANGELOG.md has nothing for $v"; exit 1; }
+          gh release create "v$v" DeskFlip.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA"
+  update:
+    needs: release
+    uses: ./.github/workflows/update-check.yml

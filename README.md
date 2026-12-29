@@ -101,7 +101,7 @@ There's nothing to install. `build.cmd` uses the C# compiler that's already in W
 
 [How it works](docs/how-it-works.md) explains the design and what each file does. [CHANGELOG.md](CHANGELOG.md) lists what changed.
 
-**Releasing:** set the version in `src/Update.cs`, add it to `CHANGELOG.md`, then push a matching tag such as `v4.1.0`. GitHub builds, tests and publishes it, and installed copies pick it up.
+**Releasing:** set the version in `src/Update.cs`, add it to `CHANGELOG.md`, then on GitHub open **Actions**, **Build**, **Run workflow**. That builds, tests and publishes it, and checks that an older copy can update itself to it. Installed copies pick it up within hours.
 
 ## Licence
 
