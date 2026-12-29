@@ -12,6 +12,7 @@ namespace DeskFlip
     {
         [DllImport("user32.dll")] static extern bool LockWorkStation();
         [DllImport("user32.dll")] static extern short VkKeyScan(char c);
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint c, uint how);
         static int bad; static StreamWriter log;
         static void Say(string s) { log.WriteLine(s); log.Flush(); }
         static void T(string n, bool ok) { Say((ok ? "ok   " : "FAIL ") + n); if (!ok) bad++; }
@@ -25,7 +26,7 @@ namespace DeskFlip
 
         static Config Pc(string name, int port, string code) { Config c = new Config(); c.Name = name; c.Port = port; c.PairingCode = code; c.IdentityKey = Identity.Create(2048); c.UseTailscale = c.ShareClipboard = c.ShareFiles = false; return c; }
         static void Know(Config a, Config b) { Friend f = new Friend(); f.Name = b.Name; a.Friends[Identity.Id(Identity.Public(b.IdentityKey))] = f; }
-        static void Press(Peer p, ushort vk, bool up) { Packet k = new Packet(Msg.Key); k.W.Write(vk); k.W.Write((ushort)0); k.W.Write(false); k.W.Write(up); p.Send(k); Thread.Sleep(40); }
+        static void Press(Peer p, ushort vk, bool up) { Packet k = new Packet(Msg.Key); k.W.Write(vk); k.W.Write((ushort)MapVirtualKey(vk, 0)); k.W.Write(false); k.W.Write(up); p.Send(k); Thread.Sleep(40); }
         static void Type(Peer p, string s) { foreach (char c in s) { short v = VkKeyScan(c); bool sh = (v & 0x100) != 0; if (sh) Press(p, 0xA0, false); Press(p, (ushort)(v & 0xFF), false); Press(p, (ushort)(v & 0xFF), true); if (sh) Press(p, 0xA0, true); } Press(p, 0x0D, false); Press(p, 0x0D, true); }
 
         // What happens after a restart: no app is running, only the service. Another PC connects, sees the screen and types the password.

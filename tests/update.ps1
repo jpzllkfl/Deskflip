@@ -25,7 +25,7 @@ function Serve($digest, $sig) {
     $l = [Net.HttpListener]::new(); $l.Prefixes.Add('http://127.0.0.1:47899/'); $l.Start()
     $json = '[{"tag_name":"release","assets":[]},{"tag_name":"v0.1","assets":[]},{"tag_name":"v' + $new + '","draft":false,"prerelease":false,"assets":[{"name":"DeskFlip.zip","digest":"sha256:' + $digest + '","browser_download_url":"http://127.0.0.1:47899/DeskFlip.zip"}' + $(if ($sig) { ',{"name":"DeskFlip.zip.sig","digest":"","browser_download_url":"http://127.0.0.1:47899/DeskFlip.zip.sig"}' }) + ']}]'
     while ($true) {
-      $c = $l.GetContext(); $b = if ($c.Request.Url.AbsolutePath -like '*.zip') { [IO.File]::ReadAllBytes("$dir/DeskFlip.zip") } elseif ($c.Request.Url.AbsolutePath -like '*.sig') { [Text.Encoding]::ASCII.GetBytes($sig) } else { [Text.Encoding]::UTF8.GetBytes($json) }
+      $c = $l.GetContext(); if ($c.Request.Url.AbsolutePath -eq '/stop') { $c.Response.Close(); $l.Stop(); return } $b = if ($c.Request.Url.AbsolutePath -like '*.zip') { [IO.File]::ReadAllBytes("$dir/DeskFlip.zip") } elseif ($c.Request.Url.AbsolutePath -like '*.sig') { [Text.Encoding]::ASCII.GetBytes($sig) } else { [Text.Encoding]::UTF8.GetBytes($json) }
       $c.Response.OutputStream.Write($b, 0, $b.Length); $c.Response.Close()
     }
   }
@@ -38,7 +38,7 @@ function Run($digest, $sig) {
   Remove-Item $log -ErrorAction SilentlyContinue
   $job = Serve $digest $sig; Start-Sleep 4; Start-Process "$app/DeskFlip.exe" '/update'
   foreach ($i in 1..40) { Start-Sleep 1; if ((Test-Path $log) -and (Get-Content $log -Raw) -match 'Update: |signed yet|(?s)Updated from.*Started') { Start-Sleep 3; break } }
-  Stop-Job $job; Remove-Job $job -Force; Get-Content $log -Raw
+  try { Invoke-WebRequest http://127.0.0.1:47899/stop -TimeoutSec 5 | Out-Null } catch { }; Wait-Job $job -Timeout 10 | Out-Null; Stop-Job $job; Remove-Job $job -Force; Get-Content $log -Raw
 }
 function Stop-All { Get-Process DeskFlip, DeskFlipHand -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
 function Refused($why, $digest, $sig, $says) {
