@@ -4,7 +4,7 @@ param([switch]$Update)
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path (Get-Location) 'smoke'; New-Item $dir -ItemType Directory -Force | Out-Null
 $env:DESKFLIP_DIR = $dir
-Set-Content "$dir/deskflip.ini" "name = Smoke`r`nkeyboard_here = yes`r`ntips = no`r`npairing_code = TESTS-TESTS-TESTS-TESTS"
+Set-Content "$dir/deskflip.ini" "name = Smoke`r`nkeyboard_here = yes`r`ntips = no`r`npairing = TESTS-TESTS-TESTS-TESTS"
 $exe = Join-Path (Get-Location) 'out/DeskFlip.exe'
 if ($Update) { Start-Process $exe '/update' } else { Start-Process $exe }
 Start-Sleep $(if ($Update) { 75 } else { 20 })
