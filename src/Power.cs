@@ -216,7 +216,7 @@ namespace DeskFlip
                     if (n.OperationalStatus != OperationalStatus.Up || n.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
                     foreach (UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses)
                         if (a.Address.AddressFamily == AddressFamily.InterNetwork)
-                            try { using (UdpClient u = new UdpClient(new IPEndPoint(a.Address, 0))) { 
+                            try { using (UdpClient u = new UdpClient(new IPEndPoint(a.Address, 0))) 
                             {
                                 u.EnableBroadcast = true; u.Send(b, b.Length, new IPEndPoint(IPAddress.Broadcast, 9));
                                 byte[] ip = a.Address.GetAddressBytes(), mask = a.IPv4Mask.GetAddressBytes(); if (mask[0] != 0) { for (int k = 0; k < 4; k++) ip[k] |= (byte)~mask[k]; u.Send(b, b.Length, new IPEndPoint(new IPAddress(ip), 9)); }
