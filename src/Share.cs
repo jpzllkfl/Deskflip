@@ -9,6 +9,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace DeskFlip
 {
@@ -297,6 +298,8 @@ namespace DeskFlip
 
         // ---- requests from the PC showing the window
 
+        readonly Dictionary<Peer, Road> roads = new Dictionary<Peer, Road>();
+        public Road RoadTo(Peer p) { lock (roads) { Road x; if (!roads.TryGetValue(p, out x)) { foreach (Peer q in new List<Peer>(roads.Keys)) if (q.Closed) roads.Remove(q); roads[p] = x = new Road(p.Tail || p.Distant ? 1.2e6 : 4e7); } return x; } }
         public void OnAck(Peer p, BinaryReader r) { WindowStream s = Find(p, new IntPtr(r.ReadInt64())); if (s != null) s.Ack(); }
         WindowStream Find(Peer p, IntPtr h) { lock (gate) { WindowStream s; return streams.TryGetValue(h, out s) && Layout.Same(s.To, p.Name) ? s : null; } }
 
@@ -617,7 +620,7 @@ namespace DeskFlip
             {
                 peer = eng.Net.Find(To);
                 if (peer == null) return;
-                if (peer.Tail || peer.Distant) rate = 4e6;
+                road = owner.RoadTo(peer);
                 while (!stop && !peer.Closed && (Screen || Native.IsWindow(Hwnd)))
                 {
                     bool min = !Popup && !Screen && Native.IsIconic(Hwnd);
@@ -671,7 +674,7 @@ namespace DeskFlip
             catch (Exception e) { Log.Write("Window stream: " + e.Message); }
             finally
             {
-                Dead = true;
+                Dead = true; if (road != null) Forget();
                 try { if (peer != null && !peer.Closed) Send(Msg.WinClose, null); } catch { }
                 Free();
             }
@@ -688,7 +691,7 @@ namespace DeskFlip
 
         void Free()
         {
-            if (filmer != null) { filmer.End(); filmer = null; }
+            if (filmer != null) { filmer.End(); filmer = null; } if (reels != null) { reels.End(); reels = null; } if (stop || peer == null || peer.Closed) if (grabber != null) { grabber.Close(); grabber = null; }
             if (dc != IntPtr.Zero) { Native.SelectObject(dc, oldBmp); Native.DeleteDC(dc); dc = IntPtr.Zero; }
             if (bmp != IntPtr.Zero) { Native.DeleteObject(bmp); bmp = IntPtr.Zero; }
             if (prev != IntPtr.Zero) { Marshal.FreeHGlobal(prev); prev = IntPtr.Zero; }
@@ -704,9 +707,11 @@ namespace DeskFlip
 
         int fw, fh; byte[] buf = new byte[0];
 
+        Grabber grabber; bool still;
         bool FromDesktop(Native.RECT at, int cw, int chh)
         {
-            if (Secure.On) return Secure.Frame(at.Left, at.Top, cw, chh, bits);
+            still = false; if (Secure.On) return Secure.Frame(at.Left, at.Top, cw, chh, bits);
+            if (grabber == null) grabber = new Grabber(); if (grabber.Take(Rectangle.FromLTRB(at.Left, at.Top, at.Right, at.Bottom), (uint*)bits, cw)) { still = grabber.Still; return true; }
             IntPtr screen = Native.GetDC(IntPtr.Zero);
             bool ok = Native.BitBlt(dc, 0, 0, cw, chh, screen, at.Left, at.Top, 0x00CC0020 | 0x40000000);
             Native.ReleaseDC(IntPtr.Zero, screen); Native.GdiFlush(); return ok;
@@ -752,6 +757,7 @@ namespace DeskFlip
                 fw = cw; fh = chh; needAll = true;
             }
             if (!(Screen ? FromDesktop(full, cw, chh) : Picture(full, cw, chh))) return false;
+            if (Screen && still && !needAll && Array.IndexOf(soft, true) < 0) return false;
             int ox = Math.Max(0, b.Left - full.Left), oy = Math.Max(0, b.Top - full.Top);
             int nw = Math.Min(b.Width, cw - ox), nh = Math.Min(b.Height, chh - oy);
             if (nw != w || nh != h) { w = nw; h = nh; needAll = true; }
@@ -763,7 +769,7 @@ namespace DeskFlip
             // What's different
             List<Rectangle> parts = new List<Rectangle>();
             bool changed = Changes(cur, old, gw, gh, false, parts);
-            if (changed && !needAll)
+            if (changed && !needAll && unchecked(Environment.TickCount - noScroll) > 400)
             {
                 Rectangle box = Rectangle.Empty; long area = 0; foreach (Rectangle r in parts) { box = box.IsEmpty ? r : Rectangle.Union(box, r); area += (long)r.Width * r.Height; }
                 int d;
@@ -775,8 +781,11 @@ namespace DeskFlip
                     Packet m = Tiles(); m.W.Write((byte)3); Box(m, box); m.W.Write(d); m.W.Write((byte)0); Ship(m);
                     parts.Clear(); Changes(cur, old, gw, gh, false, parts);
                 }
+                else if (box.Height > 500) noScroll = Environment.TickCount;      // on a big screen even looking costs time
             }
-            Packet reel = changed && !needAll ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); lastChange = Environment.TickCount; Ship(reel); if (parts.Count == 0) return true; }
+            if (changed && (peer.State & PcState.Parts) != 0 && (peer.State & PcState.Video) != 0 && !noFilm) { if (Reel(old, cur, gw, gh, parts)) { lastChange = Environment.TickCount; needAll = false; return true; } }
+            else if (reels != null && unchecked(Environment.TickCount - filmed) > 20000) { reels.End(); reels = null; }
+            Packet reel = changed && !needAll && (peer.State & PcState.Parts) == 0 ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); lastChange = Environment.TickCount; Ship(reel); if (parts.Count == 0) return true; }
             else if (filmer != null && unchecked(Environment.TickCount - filmed) > 500) { filmer.End(); filmer = null; }
             bool sharpen = false;
             if (changed) lastChange = Environment.TickCount;
@@ -784,7 +793,7 @@ namespace DeskFlip
             else return false;
 
             // Lossless whenever the link can take it. On a slow one, busy areas go out as a quick photo first and are sharpened once things settle.
-            bool slow = rate < 15e6; double budget = Math.Max(48000, rate * .07); long size = 0; Packet pk = null; bool any = false;
+            double rate = road.Speed; bool slow = rate < 15e6; double budget = Math.Max(48000, rate * .07); long size = 0; Packet pk = null; bool any = false;
             foreach (Rectangle r in parts)
             {
                 int need = Pixels.Bound(r.Width, r.Height); if (buf.Length < need) buf = new byte[need];
@@ -808,12 +817,32 @@ namespace DeskFlip
             return any;
         }
 
-        // ---- parts that never sit still go as video
+        // ---- big changes go as video, at once: a window being dragged, a page flicking by, anything playing
+        // The film covers the whole window or screen, where standing still costs next to nothing, but only the parts that changed are drawn from
+        // it. The rest stays as sharp as it was, and what did change is made sharp again as soon as it stops.
+
+        int noScroll; Filmer reels; byte[] marks;
+        bool Reel(uint* old, uint* cur, int gw, int gh, List<Rectangle> parts)
+        {
+            long area = 0; foreach (Rectangle r in parts) area += (long)r.Width * r.Height; double speed = road.Speed;
+            // Left alone if it would go through in about a hundredth of a second anyway, as typing does.
+            if (area < 40000 || w < 192 || h < 96 || area * .35 < speed * .012) return false;
+            int want = (int)Math.Max(800000, Math.Min(40000000, Math.Min(speed * 8 * .55, w * (double)h * 30 * .1))), age = reels == null ? 0 : unchecked(Environment.TickCount - reels.Started);
+            if (reels != null && (reels.Box.Width != w || reels.Box.Height != h || age > 3000 && (want < reels.Bits * .55 || want > reels.Bits * 2.5))) { reels.End(); reels = null; }
+            if (reels == null) try { reels = new Filmer(new Rectangle(0, 0, w, h), want); marks = new byte[(gw * gh + 7) / 8]; Log.Write("Video for " + w + "x" + h + ", " + want / 1000 + " kbps, " + (int)(road.Trip * 1000) + " ms away"); } catch (Exception e) { noFilm = true; Log.Write("Sending stills instead of video: " + e.Message); return false; }
+            Parallel.ForEach(parts, delegate(Rectangle r) { Pixels.CopyTile(cur, old, fw, r.X, r.Y, r.Width, r.Height); });
+            foreach (Rectangle r in parts) for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) { int i = y * gw + x; soft[i] = true; marks[i >> 3] |= (byte)(1 << (i & 7)); }
+            byte[] f; try { f = reels.Frame(old, fw); } catch (Exception e) { noFilm = true; reels.End(); reels = null; needAll = true; Log.Write("Video stopped: " + e.Message); return true; }
+            filmed = Environment.TickCount; if (f == null) return true;      // it wants one more first; the marks wait for it
+            Packet p = Tiles(); p.W.Write((byte)6); Box(p, new Rectangle(0, 0, w, h)); p.W.Write(marks.Length + f.Length); p.W.Write(marks); p.W.Write(f); p.W.Write((byte)0); Array.Clear(marks, 0, marks.Length); Ship(p); return true;
+        }
+
+        // ---- for PCs with an older DeskFlip: parts that never sit still go as video
 
         byte[] heat; Filmer filmer; int filmed; bool noFilm;
         Packet Film(uint* cur, uint* old, int gw, int gh, List<Rectangle> parts)
         {
-            if (noFilm || (peer.State & PcState.Video) == 0) return null; if (heat == null || heat.Length != gw * gh) { heat = new byte[gw * gh]; if (filmer != null) { filmer.End(); filmer = null; } }
+            double rate = road.Speed; if (noFilm || (peer.State & PcState.Video) == 0) return null; if (heat == null || heat.Length != gw * gh) { heat = new byte[gw * gh]; if (filmer != null) { filmer.End(); filmer = null; } }
             for (int i = 0; i < heat.Length; i++) if (heat[i] > 0) heat[i]--;
             foreach (Rectangle r in parts) for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) heat[y * gw + x] = (byte)Math.Min(30, heat[y * gw + x] + 3);
             int x0 = gw, y0 = gh, x1 = -1, y1 = -1, n = 0; for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) if (heat[y * gw + x] >= 14) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -851,7 +880,7 @@ namespace DeskFlip
             if (jpeg == null || r.Width < 16 || r.Height < 16) return null;
             using (Bitmap b = new Bitmap(r.Width, r.Height, fw * 4, PixelFormat.Format32bppRgb, (IntPtr)(p + (long)r.Y * fw + r.X)))
             using (EncoderParameters q = new EncoderParameters(1))
-            { q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, rate < 1.5e6 ? 45L : 65L); MemoryStream m = new MemoryStream(); b.Save(m, jpeg, q); return m.ToArray(); }
+            { q.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, road.Speed < 1.5e6 ? 45L : 65L); MemoryStream m = new MemoryStream(); b.Save(m, jpeg, q); return m.ToArray(); }
         }
 
         long packed;
@@ -860,25 +889,10 @@ namespace DeskFlip
 
         // ---- pacing: never let more pile up on the road than the link clears in a blink
 
-        bool[] soft; int lastChange; double rate = 40e6; long waiting; DateTime lastAck;
-        readonly Queue<KeyValuePair<int, DateTime>> sent = new Queue<KeyValuePair<int, DateTime>>();
-        void Ship(Packet p)
-        {
-            int n = p.Bytes().Length;
-            lock (sent) { sent.Enqueue(new KeyValuePair<int, DateTime>(n, DateTime.UtcNow)); waiting += n; }
-            eng.Net.SendBulk(peer, 0, p);
-        }
-        public void Ack()
-        {
-            lock (sent)
-            {
-                if (sent.Count == 0) return;
-                KeyValuePair<int, DateTime> s = sent.Dequeue(); waiting -= s.Key; DateTime now = DateTime.UtcNow, from = s.Value > lastAck ? s.Value : lastAck; lastAck = now;
-                if (s.Key > 15000) rate = rate * .7 + .3 * Math.Max(1e5, Math.Min(2e8, s.Key / Math.Max(.0008, (now - from).TotalSeconds)));
-                Monitor.Pulse(sent);
-            }
-        }
-        void Pace() { lock (sent) for (int i = 0; i < 100 && !stop && waiting > Math.Max(90000, rate * .08); i++) Monitor.Wait(sent, 20); }
-        public double Rate { get { return rate; } }
+        bool[] soft; int lastChange; Road road; readonly Queue<Road.Load> sent = new Queue<Road.Load>();
+        void Ship(Packet p) { Road.Load l = road.Leave(p.Bytes().Length); lock (sent) sent.Enqueue(l); eng.Net.SendBulk(peer, 0, p); }
+        public void Ack() { Road.Load l; lock (sent) { if (sent.Count == 0) return; l = sent.Dequeue(); } road.Arrive(l); }
+        void Pace() { road.Wait(delegate { return stop || peer.Closed; }); }
+        void Forget() { lock (sent) while (sent.Count > 0) road.Lost(sent.Dequeue().N); }
     }
 }

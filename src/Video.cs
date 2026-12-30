@@ -93,14 +93,16 @@ namespace DeskFlip
         }
         static byte Y(uint v, int r, int g, int b) { return (byte)((r * (int)(v >> 16 & 255) + g * (int)(v >> 8 & 255) + b * (int)(v & 255) + 128 >> 8) + 16); }
         static uint C(int v) { return (uint)(v < 0 ? 0 : v > 255 ? 255 : v); }
-        public static void To(byte[] s, int sw, int sh, uint* p, int stride, int w, int h, int by)
+        // marks: one bit for each 64 by 32 tile that's to be drawn, or null for all of it.
+        public static void To(byte[] s, int sw, int sh, uint* p, int stride, int w, int h, int by, byte[] marks = null)
         {
             fixed (byte* s0 = s)
             {
                 byte* q = s0; Parallel.For(0, h, delegate(int j)
                 {
                     int k = j / by; byte* y = q + (long)k * sw, c = q + (long)sw * sh + (long)(k / 2) * sw; uint* o = p + (long)j * stride;
-                    for (int i = 0; i < w; i++) { int z = i / by, e = z & ~1, l = 298 * (y[z] - 16) + 128, u = c[e] - 128, v = c[e + 1] - 128; o[i] = 0xFF000000 | C(l + 409 * v >> 8) << 16 | C(l - 100 * u - 208 * v >> 8) << 8 | C(l + 516 * u >> 8); }
+                    int gw = (w + 63) / 64, tile = marks == null ? 0 : j / 32 * gw;
+                    for (int i = 0; i < w; i++) { if (marks != null && (i & 63) == 0 && (marks[tile + i / 64 >> 3] >> (tile + i / 64 & 7) & 1) == 0) { i += 63; continue; } int z = i / by, e = z & ~1, l = 298 * (y[z] - 16) + 128, u = c[e] - 128, v = c[e + 1] - 128; o[i] = 0xFF000000 | C(l + 409 * v >> 8) << 16 | C(l - 100 * u - 208 * v >> 8) << 8 | C(l + 516 * u >> 8); }
                 });
             }
         }
@@ -136,16 +138,16 @@ namespace DeskFlip
         MF.ITransform t; int w, h; long at; byte[] frame; int fw, fh;
         public static string Why = ""; public static bool Works() { try { int came = 0; using (Bitmap b = new Bitmap(320, 192, PixelFormat.Format32bppRgb)) { BitmapData d = b.LockBits(new Rectangle(0, 0, 320, 192), ImageLockMode.ReadWrite, PixelFormat.Format32bppRgb); Filmer f = new Filmer(new Rectangle(0, 0, 320, 192), 1000000); Projector p = new Projector(); bool ok = false; for (int i = 0; i < 12 && !ok; i++) { byte[] x = f.Frame((uint*)d.Scan0, 320); if (x != null) came += x.Length; if (x != null) ok = p.Show(x, (uint*)d.Scan0, 320, new Rectangle(0, 0, 320, 192)); } f.End(); p.End(); b.UnlockBits(d); if (!ok) Why = came == 0 ? "the encoder gave nothing" : "the decoder gave nothing for " + came + " bytes"; return ok; } } catch (Exception e) { Why = e.ToString(); Log.Write("Video isn't available, so moving pictures go as stills: " + e.Message); return false; } }
         void Pick() { for (int i = 0; ; i++) { MF.IType o; MF.Ok(t.GetOutputAvailableType(0, i, out o), "decoder output"); if (!MF.Is(o, MF.NV12)) continue; MF.Ok(t.SetOutputType(0, o, 0), "decoder output"); long z; o.GetUINT64(ref MF.Size, out z); fw = (int)(z >> 32); fh = (int)z; return; } }
-        public bool Show(byte[] b, uint* p, int stride, Rectangle box)
+        public bool Show(byte[] b, uint* p, int stride, Rectangle box, byte[] marks = null)
         {
             if (b.Length < 7) throw new InvalidDataException("short film"); int by = b[1], nw = BitConverter.ToInt16(b, 2), nh = BitConverter.ToInt16(b, 4); if (by < 1 || by > 2 || nw < 16 || nh < 16 || nw > 8208 || nh > 8208 || nw * by < box.Width || nh * by < box.Height || nw % 16 + nh % 16 != 0) throw new InvalidDataException("bad film");
             byte[] data = new byte[b.Length - 6]; Buffer.BlockCopy(b, 6, data, 0, data.Length); bool shown = false;
 #if SIM
-            using (System.IO.Compression.DeflateStream z = new System.IO.Compression.DeflateStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress)) { frame = new byte[nw * nh * 3 / 2]; int got = 0, k; while (got < frame.Length && (k = z.Read(frame, got, frame.Length - got)) > 0) got += k; } Nv12.To(frame, nw, nh, p, stride, box.Width, box.Height, by); return true;
+            using (System.IO.Compression.DeflateStream z = new System.IO.Compression.DeflateStream(new MemoryStream(data), System.IO.Compression.CompressionMode.Decompress)) { frame = new byte[nw * nh * 3 / 2]; int got = 0, k; while (got < frame.Length && (k = z.Read(frame, got, frame.Length - got)) > 0) got += k; } Nv12.To(frame, nw, nh, p, stride, box.Width, box.Height, by, marks); return true;
 #else
             if (b[0] == 1 || t == null) { End(); w = nw; h = nh; t = MF.Make("62CE7E72-4C71-4D20-B15D-452831A87D9D"); MF.ISettings a; if (t.GetAttributes(out a) >= 0) { Guid q = MF.Quick; a.SetUINT32(ref q, 1); } MF.Ok(t.SetInputType(0, MF.Format(MF.H264, w, h, 0), 0), "decoder input"); Pick(); t.ProcessMessage(0x10000000, IntPtr.Zero); t.ProcessMessage(0x10000003, IntPtr.Zero); }
             MF.ISample s = MF.Sample(data, data.Length, at); at += 333333; MF.Ok(t.ProcessInput(0, s, 0), "decoder"); Marshal.ReleaseComObject(s);
-            while (true) { int n; bool ch; byte[] o = MF.Take(t, ref frame, out n, out ch); if (ch) { Pick(); continue; } if (o == null) break; if (n < fw * fh * 3 / 2 || fw < nw || fh < nh) throw new InvalidDataException("bad film size"); Nv12.To(o, fw, fh, p, stride, box.Width, box.Height, by); shown = true; }
+            while (true) { int n; bool ch; byte[] o = MF.Take(t, ref frame, out n, out ch); if (ch) { Pick(); continue; } if (o == null) break; if (n < fw * fh * 3 / 2 || fw < nw || fh < nh) throw new InvalidDataException("bad film size"); Nv12.To(o, fw, fh, p, stride, box.Width, box.Height, by, marks); shown = true; }
             return shown;
 #endif
         }

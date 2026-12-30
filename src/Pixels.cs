@@ -111,6 +111,22 @@ namespace DeskFlip
             }
         }
 
+        public static void Move(byte* from, byte* to, int n) { long* a = (long*)from, b = (long*)to; int k = n >> 3, i = 0; for (; i + 3 < k; i += 4) { b[i] = a[i]; b[i + 1] = a[i + 1]; b[i + 2] = a[i + 2]; b[i + 3] = a[i + 3]; } for (i <<= 3; i < n; i++) to[i] = from[i]; }
+        // Makes a part of a picture fit a screen of another size, blending neighbours. to is where the whole picture would start.
+        public static void Fit(uint* from, int fw, int fh, uint* to, int tw, int th, int x0, int y0, int x1, int y1)
+        {
+            if (x1 <= x0 || y1 <= y0) return; int[] sx = new int[x1 - x0], ax = new int[x1 - x0]; double kx = fw / (double)tw, ky = fh / (double)th;
+            for (int x = x0; x < x1; x++) { double u = Math.Max(0, Math.Min(fw - 1.001, (x + .5) * kx - .5)); sx[x - x0] = (int)u; ax[x - x0] = (int)((u - (int)u) * 256); }
+            System.Threading.Tasks.Parallel.For(y0, y1, delegate(int y)
+            {
+                double v = Math.Max(0, Math.Min(fh - 1.001, (y + .5) * ky - .5)); int sy = (int)v; uint b = (uint)((v - sy) * 256), nb = 256 - b; uint* p = from + (long)sy * fw, q = sy + 1 < fh ? p + fw : p, o = to + (long)y * tw;
+                fixed (int* s0 = sx, a0 = ax) for (int x = x0; x < x1; x++)
+                {
+                    int s = s0[x - x0]; uint a = (uint)a0[x - x0], na = 256 - a; int t = s + 1 < fw ? s + 1 : s; uint A = p[s], B = p[t], C = q[s], D = q[t];
+                    uint rb = (((A & 0xFF00FF) * na + (B & 0xFF00FF) * a) >> 8 & 0xFF00FF) * nb + (((C & 0xFF00FF) * na + (D & 0xFF00FF) * a) >> 8 & 0xFF00FF) * b >> 8 & 0xFF00FF, g = (((A >> 8 & 255) * na + (B >> 8 & 255) * a >> 8) * nb + ((C >> 8 & 255) * na + (D >> 8 & 255) * a >> 8) * b) & 0xFF00; o[x] = 0xFF000000 | rb | g;
+                }
+            });
+        }
         public static bool SameTile(uint* a, uint* b, int stride, int x, int y, int w, int h)
         {
             for (int r = 0; r < h; r++)

@@ -139,7 +139,7 @@ namespace DeskFlip
         protected override void Dispose(bool d)
         {
             base.Dispose(d); if (d) settle.Dispose();
-            lock (gate) { if (projector != null) projector.End(); projector = null; if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
+            lock (work) lock (gate) { if (view != IntPtr.Zero) Marshal.FreeHGlobal(view); view = IntPtr.Zero; vw = vh = 0; if (projector != null) projector.End(); projector = null; if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
         }
 
         // ---- appearing
@@ -250,7 +250,8 @@ namespace DeskFlip
             int w = r.ReadInt32(), h = r.ReadInt32();
             if (w < 1 || h < 1 || w > 8192 || h > 8192) throw new InvalidDataException("bad window size");
             Rectangle dirty = Rectangle.Empty; bool resized = false;
-            lock (gate)
+            // Unpacking a big picture takes a while. Painting, and with it the mouse, doesn't wait for that.
+            lock (work)
             {
                 if (finishing) return;
                 if (w != bw || h != bh)
@@ -258,8 +259,7 @@ namespace DeskFlip
                     IntPtr n = Marshal.AllocHGlobal(new IntPtr((long)w * h * 4)); uint* m = (uint*)n, o = (uint*)mem;
                     // Start from the old picture so a resize doesn't flash.
                     for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) m[(long)y * w + x] = y < bh && x < bw ? o[(long)y * bw + x] : 0xFF1E1F24;
-                    if (bmp != null) bmp.Dispose(); if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem);
-                    mem = n; bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, mem); bw = w; bh = h; resized = true;
+                    lock (gate) { if (bmp != null) bmp.Dispose(); if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = n; bmp = new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, mem); bw = w; bh = h; } resized = true;
                 }
                 byte kind;
                 while ((kind = r.ReadByte()) != 0)
@@ -269,9 +269,17 @@ namespace DeskFlip
                     if (kind == 3) { if (Math.Abs((long)n) >= th) throw new InvalidDataException("bad scroll"); Pixels.Shift((uint*)mem, w, x, y, tw, th, n); }
                     else
                     {
-                        if (n < 0 || n > 4100000) throw new InvalidDataException("bad tile");
+                        if (n < 0 || n > 4100000 + (kind == 6 ? 8192 : 0)) throw new InvalidDataException("bad tile");
                         byte[] b = r.ReadBytes(n);
                         if (b.Length != n) throw new InvalidDataException("short tile");
+                        if (kind == 6)
+                        {
+                            // Film of the whole thing, and which tiles of it to draw. The film can run a picture behind, so what's owed is kept.
+                            int ml = ((tw + 63) / 64 * ((th + 31) / 32) + 7) / 8; if (n < ml + 7) throw new InvalidDataException("short film"); if (owed == null || owed.Length != ml) owed = new byte[ml]; for (int i = 0; i < ml; i++) owed[i] |= b[i];
+                            byte[] film = new byte[n - ml]; Buffer.BlockCopy(b, ml, film, 0, film.Length); if (projector == null) projector = new Projector();
+                            if (!projector.Show(film, (uint*)mem + (long)y * w + x, w, new Rectangle(0, 0, tw, th), owed)) continue; int gw = (tw + 63) / 64, x0 = gw, x1 = -1, y0 = 9999, y1 = -1; for (int i = 0; i < gw * ((th + 31) / 32); i++) if ((owed[i >> 3] >> (i & 7) & 1) != 0) { x0 = Math.Min(x0, i % gw); x1 = Math.Max(x1, i % gw); y0 = Math.Min(y0, i / gw); y1 = Math.Max(y1, i / gw); }
+                            Array.Clear(owed, 0, ml); if (x1 < 0) continue; Rectangle u = Rectangle.FromLTRB(x + x0 * 64, y + y0 * 32, x + Math.Min(tw, (x1 + 1) * 64), y + Math.Min(th, (y1 + 1) * 32)); dirty = dirty.IsEmpty ? u : Rectangle.Union(dirty, u); continue;
+                        }
                         if (kind == 5) { if (projector == null) projector = new Projector(); projector.Show(b, (uint*)mem + (long)y * w + x, w, new Rectangle(0, 0, tw, th)); }
                         else if (kind == 4) Photo(b, w, x, y, tw, th);
                         else
@@ -289,11 +297,31 @@ namespace DeskFlip
                     dirty = dirty.IsEmpty ? t : Rectangle.Union(dirty, t);
                 }
             }
-            Send(Msg.WinAck, null);
-            try { BeginInvoke((Action)delegate { if (resized || Screen_) Invalidate(); else Invalidate(dirty); }); } catch { }
+            Send(Msg.WinAck, null); Rectangle spot = resized ? Rectangle.Empty : Screen_ ? Scale(dirty) : dirty;
+            try { BeginInvoke((Action)delegate { if (spot.IsEmpty) Invalidate(); else Invalidate(spot); }); } catch { }
         }
 
         public uint At(int x, int y) { lock (gate) return mem == IntPtr.Zero || x >= bw || y >= bh ? 0 : ((uint*)mem)[(long)y * bw + x]; }      // for the tests
+        readonly object work = new object(); byte[] owed;
+        // A screen of another size: a copy that's already the right size for this one, brought up to date where something changed.
+        IntPtr view; int vw, vh;
+        Rectangle Scale(Rectangle d)
+        {
+            lock (work)
+            {
+                Rectangle f = lastFit; if (finishing || mem == IntPtr.Zero || f.Width < 1 || f.Height < 1 || f.Width == bw && f.Height == bh) return Rectangle.Empty;
+                if (vw != f.Width || vh != f.Height) { IntPtr n = Marshal.AllocHGlobal(new IntPtr((long)f.Width * f.Height * 4)); lock (gate) { if (view != IntPtr.Zero) Marshal.FreeHGlobal(view); view = n; vw = f.Width; vh = f.Height; } d = Rectangle.Empty; }
+                bool all = d.IsEmpty; double kx = vw / (double)bw, ky = vh / (double)bh; int x0 = all ? 0 : Math.Max(0, (int)(d.X * kx) - 2), y0 = all ? 0 : Math.Max(0, (int)(d.Y * ky) - 2), x1 = all ? vw : Math.Min(vw, (int)(d.Right * kx) + 3), y1 = all ? vh : Math.Min(vh, (int)(d.Bottom * ky) + 3);
+                Pixels.Fit((uint*)mem, bw, bh, (uint*)view, vw, vh, x0, y0, x1, y1); return all ? Rectangle.Empty : new Rectangle(f.X + x0, f.Y + y0, x1 - x0, y1 - y0);
+            }
+        }
+        Rectangle lastFit;
+        [DllImport("gdi32.dll")] static extern int SetDIBitsToDevice(IntPtr dc, int x, int y, uint w, uint h, int sx, int sy, uint start, uint lines, IntPtr bits, ref Native.BITMAPINFO i, uint use);
+        static void Blit(Graphics g, IntPtr pic, int stride, int sx, int sy, int x, int y, int w, int h)
+        {
+            if (w < 1 || h < 1) return; Native.BITMAPINFO i = new Native.BITMAPINFO(); i.biSize = 40; i.biWidth = stride; i.biHeight = -h; i.biPlanes = 1; i.biBitCount = 32; IntPtr dc = g.GetHdc();
+            try { SetDIBitsToDevice(dc, x, y, (uint)w, (uint)h, sx, 0, 0, (uint)h, new IntPtr((long)pic + (long)sy * stride * 4), ref i, 0); } finally { g.ReleaseHdc(dc); }
+        }
         Projector projector;
         void Photo(byte[] b, int w, int x, int y, int tw, int th)
         {
@@ -315,22 +343,29 @@ namespace DeskFlip
                 {
                     Rectangle f = Fit();
                     using (Region rest = new Region(ClientRectangle)) { if (bmp != null) rest.Exclude(f); using (SolidBrush b = new SolidBrush(Color.Black)) g.FillRegion(b, rest); }
-                    if (bmp == null) return;
-                    g.CompositingMode = CompositingMode.SourceCopy; g.PixelOffsetMode = PixelOffsetMode.Half;
-                    g.InterpolationMode = f.Width == bw && f.Height == bh ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear;
-                    g.DrawImage(bmp, f, new Rectangle(0, 0, bw, bh), GraphicsUnit.Pixel); return;
+                    if (mem == IntPtr.Zero) return; bool changed = f != lastFit; lastFit = f; Rectangle v = Rectangle.Intersect(c, f);
+                    if (f.Width == bw && f.Height == bh) { Blit(g, mem, bw, v.X - f.X, v.Y - f.Y, v.X, v.Y, v.Width, v.Height); return; }
+                    if (vw == f.Width && vh == f.Height && view != IntPtr.Zero) Blit(g, view, vw, v.X - f.X, v.Y - f.Y, v.X, v.Y, v.Width, v.Height);
+                    else if (changed) System.Threading.ThreadPool.QueueUserWorkItem(delegate { Scale(Rectangle.Empty); try { BeginInvoke((Action)Invalidate); } catch { } }); return;
                 }
                 Rectangle pic = Rectangle.Intersect(c, new Rectangle(0, 0, bw, bh));
                 if (pic != c) using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 31, 36))) { if (bw < ClientSize.Width) g.FillRectangle(b, bw, 0, ClientSize.Width - bw, ClientSize.Height); if (bh < ClientSize.Height) g.FillRectangle(b, 0, bh, ClientSize.Width, ClientSize.Height - bh); }
                 if (bmp == null || pic.Width < 1 || pic.Height < 1) return;
-                g.CompositingMode = CompositingMode.SourceCopy; g.InterpolationMode = InterpolationMode.NearestNeighbor; g.PixelOffsetMode = PixelOffsetMode.Half;
-                g.DrawImage(bmp, pic, pic, GraphicsUnit.Pixel);
+                Blit(g, mem, bw, pic.X, pic.Y, pic.X, pic.Y, pic.Width, pic.Height);
             }
         }
 
         // ---- input
 
-        void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); lock (held) if (holding && m != Msg.WinAck) { held.Enqueue(p); return; } From.Send(p); }
+        // A fast mouse reports a thousand times a second, which only fills the road. The newest place is what counts, and a click never overtakes it.
+        Packet moved; int movedAt; System.Threading.Timer mover;
+        void SendMove(int x, int y)
+        {
+            Packet p = new Packet(Msg.WinMouse); p.W.Write(Id); p.W.Write(x); p.W.Write(y);
+            lock (held) { if (holding) { held.Enqueue(p); return; } long now = System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency; int d = unchecked((int)now - movedAt); if (d >= 7 || d < 0) { movedAt = (int)now; moved = null; From.Send(p); return; } moved = p; if (mover == null) mover = new System.Threading.Timer(delegate { lock (held) Moved(); }); mover.Change(8 - d, -1); }
+        }
+        void Moved() { if (moved == null) return; Packet p = moved; moved = null; movedAt = (int)(System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency); From.Send(p); }
+        void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); if (m == Msg.WinAck) { From.Send(p); return; } lock (held) { Moved(); if (holding) { held.Enqueue(p); return; } From.Send(p); } }
 
         // Pasting something that's still on its way: the keys wait for it, in order, for a few seconds at most.
         readonly Queue<Packet> held = new Queue<Packet>(); bool holding;
@@ -513,7 +548,7 @@ namespace DeskFlip
             switch (msg)
             {
                 case 0x21: if (Popup) { m.Result = new IntPtr(3); return; } break;
-                case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } Send(Msg.WinMouse, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); }); return; }
+                case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } SendMove(p.X, p.Y); return; }
                 case 0x201: LeftDown(false); return;
                 case 0x203: LeftDown(true); return;
                 case 0x202: if (carrying == 2 || carrying == 1 && unchecked(Environment.TickCount - carriedAt) < 300) return; carrying = 0; if (waiting) waitingUp = true; else Release(); return;

@@ -164,6 +164,7 @@ namespace DeskFlip
             Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
             eng.Glow = delegate { if (cfg.Glow) UI(delegate { Native.POINT q; Native.GetCursorPos(out q); Layout l = eng.CurrentLayout; int i = l.IndexAt(q.X, q.Y); if (i >= 0) new GlowForm(l.Rects[i], Theme.Pc(cfg.Name)).Show(); }); };
             // What the others may as well not try. The cable can be installed at any time, so look now and then.
+            eng.Set(PcState.Parts, true);
             gear = new System.Threading.Timer(delegate { try { eng.Set(PcState.Cable, Sound.HasCable); } catch { } eng.Set(PcState.Cam, Stage.Supported && Stage.Built); eng.Set(PcState.Tells, true); }, null, 0, 20000);
             eng.Pads = new Pads(eng); eng.Webcam = new Webcam(eng); eng.WatchToasts(); eng.ShowNotices = delegate { UI(delegate { if (notes == null) notes = new NoticesForm(eng); notes.Open(); }); };
             eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
