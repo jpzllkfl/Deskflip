@@ -16,6 +16,8 @@ jobs:
         shell: pwsh
         run: |
           Start-Service audiosrv
+          # Build machines keep programs away from the microphone, as Windows' privacy settings can
+          foreach ($k in 'HKLM', 'HKCU') { foreach ($n in '', '\NonPackaged') { $p = "${k}:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$n"; New-Item $p -Force | Out-Null; Set-ItemProperty $p Value Allow } }
           Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile cable.zip; Expand-Archive cable.zip cable
           $cert = (Get-AuthenticodeSignature (Get-ChildItem cable/*.cat | Select-Object -First 1)).SignerCertificate; $cert.Subject
           $store = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine'); $store.Open('ReadWrite'); $store.Add($cert); $store.Close()

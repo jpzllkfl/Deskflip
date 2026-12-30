@@ -117,7 +117,7 @@ namespace DeskFlip
             Thread t = new Thread(delegate()
             {
                 Func<bool> on = delegate { return !stop && j == micJob && !p.Closed; };
-                try { while (on()) Capture(true, delegate(short[] s) { eng.Net.SendBulk(p, 2, Frame(Msg.Mic, s, p.Tail, 0)); }, on); } catch (Exception e) { Log.Write("Microphone: " + e.Message); if (!p.Closed) eng.Hud("The microphone isn't working", e.Message.StartsWith("no microphone") ? "There's none plugged in here." : e.Message, true); }
+                try { while (on()) Capture(true, delegate(short[] s) { eng.Net.SendBulk(p, 2, Frame(Msg.Mic, s, p.Tail, 0)); }, on); } catch (Exception e) { Log.Write("Microphone: " + e.Message); if (!p.Closed) eng.Hud("The microphone isn't working", e.Message.StartsWith("no microphone") ? "There's none plugged in here." : e.Message.Contains("80070005") ? "Windows is keeping it from desktop apps. Allow them in Settings, Privacy, Microphone." : e.Message, true); }
                 if (j == micJob) MicTo(null);
             }); t.IsBackground = true; t.Name = "mic"; t.Priority = ThreadPriority.AboveNormal; t.Start();
         }

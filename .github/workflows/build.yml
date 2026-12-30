@@ -88,7 +88,7 @@ jobs:
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-    needs: [build, linux, mac]
+    needs: [build, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -102,9 +102,6 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: DeskFlip-linux
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: DeskFlip-mac
       - id: key
         run: if grep -q 'SignKey = ""' src/Update.cs; then echo signed=false; else echo signed=true; fi >> "$GITHUB_OUTPUT"
       - name: Publish
@@ -120,10 +117,24 @@ jobs:
             if gh release view "v$v" --json assets --jq '.assets[].name' | grep -qx DeskFlip.zip; then
               echo "::error::Version $v is already released. Raise the number in src/Update.cs first."; exit 1
             fi
-            gh release upload "v$v" DeskFlip.zip DeskFlip-linux.zip DeskFlip-mac.zip
+            gh release upload "v$v" DeskFlip.zip DeskFlip-linux.zip
           else
-            gh release create "v$v" DeskFlip.zip DeskFlip-linux.zip DeskFlip-mac.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
+            gh release create "v$v" DeskFlip.zip DeskFlip-linux.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
           fi
+  # Mac machines can be slow to come free, so nobody waits for this one.
+  mac-release:
+    needs: [release, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: DeskFlip-mac
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "v$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs | head -1)" DeskFlip-mac.zip
   # Once releases are signed by hand, there's nothing to install until that's done. Run it from the Actions page then.
   update:
     needs: release

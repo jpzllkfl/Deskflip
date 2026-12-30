@@ -1,0 +1,25 @@
+# Build machines run Windows Server, which comes without the media codecs that ordinary Windows has. This adds them first.
+name: Video
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Video.cs', 'src/Voice.cs', 'tests/VideoTest.cs', '.github/workflows/video.yml']
+permissions:
+  contents: read
+jobs:
+  video:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Add the codecs
+        shell: pwsh
+        run: Install-WindowsFeature Server-Media-Foundation | Format-List Success, RestartNeeded
+      - name: Encode, decode and compare
+        shell: cmd
+        env:
+          NEED_VIDEO: 1
+        run: |
+          mkdir out
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.VideoTest /out:out\VideoTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll src\*.cs tests\VideoTest.cs || exit /b 1
+          out\VideoTest.exe
