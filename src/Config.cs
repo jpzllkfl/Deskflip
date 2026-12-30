@@ -94,7 +94,7 @@ namespace DeskFlip
         public List<string> Peers = new List<string>();
         public List<Wire> Wires = new List<Wire>();
         public List<Rule> Rules = new List<Rule>(); public List<Spot> Spots = new List<Spot>();      // copied and swapped, never changed in place
-        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, PhoneSees, PhoneTypes, History = true, NewPCs = true, Glow = true, CtrlIsCmd = true, ShareNotes;
+        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, PhoneSees, PhoneTypes, History = true, NewPCs = true, Glow = true, CtrlIsCmd = true, ShareNotes; public string Microphone = "", Speakers = "", Camera = "";
         public System.Drawing.Rectangle[] Place = new System.Drawing.Rectangle[0];      // where each shared monitor sits on the desk, as Windows last saw them all
         // Settings an administrator has fixed, from the registry. They win over the file and can't be changed in the app.
         public readonly HashSet<string> Fixed = new HashSet<string>();
@@ -175,6 +175,7 @@ namespace DeskFlip
                 else if (kl == "phone_types") c.PhoneTypes = Yes(v);
                 else if (kl == "mac_ctrl_is_cmd") c.CtrlIsCmd = Yes(v);
                 else if (kl == "notifications") c.ShareNotes = Yes(v);
+                else if (kl == "microphone") c.Microphone = v; else if (kl == "speakers") c.Speakers = v; else if (kl == "camera") c.Camera = v;
                 else if (kl == "glow") c.Glow = Yes(v);
                 else if (kl == "history") c.History = Yes(v);
                 else if (kl == "new_pcs") c.NewPCs = Yes(v);
@@ -260,6 +261,7 @@ namespace DeskFlip
             b.AppendLine("; Let a connected phone or tablet look at this PC's screen."); b.AppendLine("phone_sees = " + YN(PhoneSees));
             b.AppendLine("; Let it move the mouse and type, over Tailscale only, where nobody can listen in."); b.AppendLine("phone_types = " + YN(PhoneTypes));
             b.AppendLine("; Send this PC's notifications to your other PCs."); b.AppendLine("notifications = " + YN(ShareNotes));
+            b.AppendLine("; What this PC uses for sound and calls, by the names Windows shows. Empty is Windows' own choice."); b.AppendLine("microphone = " + Microphone); b.AppendLine("speakers = " + Speakers); b.AppendLine("camera = " + Camera);
             b.AppendLine("; A line of light round the screen the mouse has just arrived on."); b.AppendLine("glow = " + YN(Glow)); if (!CtrlIsCmd) b.AppendLine("mac_ctrl_is_cmd = no");
             if (!NewPCs) b.AppendLine("new_pcs = no");
             lock (Phones) foreach (KeyValuePair<string, string> f in Phones) b.AppendLine("phone." + f.Key + " = " + f.Value);

@@ -119,7 +119,7 @@ namespace DeskFlip
         readonly HotWindow win;
         readonly List<HudForm> huds = new List<HudForm>();
         readonly Icon on, off; Dock dock; bool first;
-        public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; HistoryForm history; NoticesForm notes; FindForm find;
+        public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; System.Threading.Timer gear; HistoryForm history; NoticesForm notes; FindForm find;
         MainWindow main; DeskView deskView;
         public Icon AppIcon { get { return on; } }
 
@@ -151,7 +151,7 @@ namespace DeskFlip
             eng.Windows = new WindowShare(eng);
             eng.Portals = new PortalHost(eng, UI);
             eng.Desk = new Desk(eng);
-            eng.Hands = new Hands(eng); Updates = new Updater(eng, this); eng.UpdateAsked = Updates.Asked; Updates.Changed += delegate { UI(delegate { if (main != null) main.Changed(); }); };
+            eng.Hands = new Hands(eng); eng.Links = new Links(eng); Updates = new Updater(eng, this); eng.UpdateAsked = Updates.Asked; Updates.Changed += delegate { UI(delegate { if (main != null) main.Changed(); }); };
             eng.ShowPicker = delegate { UI(OpenDesk); };
             eng.TwoKeyboards = delegate { UI(delegate { Open(0); }); };
             eng.Claimed = delegate { UI(delegate { if (!cfg.KeyboardHere) return; cfg.KeyboardHere = false; cfg.Save(); Restart(); }); };
@@ -163,6 +163,8 @@ namespace DeskFlip
             Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
             Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
             eng.Glow = delegate { if (cfg.Glow) UI(delegate { Native.POINT q; Native.GetCursorPos(out q); Layout l = eng.CurrentLayout; int i = l.IndexAt(q.X, q.Y); if (i >= 0) new GlowForm(l.Rects[i], Theme.Pc(cfg.Name)).Show(); }); };
+            // What the others may as well not try. The cable can be installed at any time, so look now and then.
+            gear = new System.Threading.Timer(delegate { try { eng.Set(PcState.Cable, Sound.HasCable); } catch { } eng.Set(PcState.Cam, Stage.Supported && Stage.Built); eng.Set(PcState.Tells, true); }, null, 0, 20000);
             eng.Pads = new Pads(eng); eng.Webcam = new Webcam(eng); eng.WatchToasts(); eng.ShowNotices = delegate { UI(delegate { if (notes == null) notes = new NoticesForm(eng); notes.Open(); }); };
             eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
             eng.ShowFind = delegate { UI(delegate { if (find == null) find = new FindForm(eng); find.Open(); }); };

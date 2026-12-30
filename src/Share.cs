@@ -349,7 +349,9 @@ namespace DeskFlip
                     int x = r.ReadInt32(), y = r.ReadInt32(); uint f = r.ReadUInt32(), d = r.ReadUInt32();
                     bool down = f == 2 || f == 8 || f == 32 || f == 128;
                     if (down && !s.Popup) { hovered = h; Raise(h, false); }
-                    Point at = Spot(s, x, y); Injector.MoveTo(at.X, at.Y); s.PressedAt = f == 2 && !s.Popup && !s.Screen ? Bounds(h) : Rectangle.Empty; Injector.Button(f, d); if (!s.PressedAt.IsEmpty) s.WatchPress(); break;
+                    Point at = Spot(s, x, y); Injector.MoveTo(at.X, at.Y);
+                    if (!s.Popup && !s.Screen && eng.Links != null) { Links.Point_ to; to.X = at.X; to.Y = at.Y; if (eng.Links.Press(f, h, to, false)) break; }
+                    s.PressedAt = f == 2 && !s.Popup && !s.Screen ? Bounds(h) : Rectangle.Empty; Injector.Button(f, d); if (!s.PressedAt.IsEmpty) s.WatchPress(); break;
                 }
                 case Msg.WinWheel: { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); break; }
                 case Msg.WinKey: { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (!up && !s.Screen) KeepFront(h);
@@ -675,7 +677,7 @@ namespace DeskFlip
             }
         }
 
-        static int CursorId()
+        public static int CursorId()
         {
             if (cursors == null) { IntPtr[] c = new IntPtr[cursorIds.Length]; for (int i = 0; i < c.Length; i++) c[i] = Native.LoadCursor(IntPtr.Zero, new IntPtr(cursorIds[i])); cursors = c; }
             Native.CURSORINFO ci = new Native.CURSORINFO(); ci.cbSize = Marshal.SizeOf(typeof(Native.CURSORINFO));

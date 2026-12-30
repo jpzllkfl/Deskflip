@@ -95,7 +95,7 @@ namespace DeskFlip
         // ---- web pages: opened for real on the other PC, in its own browser
 
         public static string Web(string u) { Uri x; u = (u ?? "").Trim(); return u.Length < 4000 && u.IndexOfAny(new char[] { '"', ' ', '\r', '\n', '\t' }) < 0 && Uri.TryCreate(u, UriKind.Absolute, out x) && (x.Scheme == "http" || x.Scheme == "https") && x.Host != "" ? x.AbsoluteUri : null; }
-        bool OpenHere(string u)
+        public bool OpenHere(string u)
         {
             u = Web(u); if (u == null) return false; Log.Write("Opening a link");
 #if !SIM

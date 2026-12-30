@@ -25,13 +25,24 @@ namespace DeskFlip
         const int Video = unchecked((int)0xFFFFFFFC); IActivate act; IntPtr src; IReader reader; public string Name = ""; public int W, H; public static string Seen = "";
 
         // skip: a name to pass over, which is DeskFlip's own camera. only: the one name wanted, for the tests.
-        public Lens(string skip, string only)
+        public Lens(string skip, string only) : this(skip, only, "") { }
+        // prefer: the one picked in DeskFlip, if it's plugged in. Or else the first.
+        public static List<string> Names()
         {
+            List<string> l = new List<string>(); MF.Start(); IAttr a; if (MFCreateAttributes(out a, 1) < 0) return l; a.SetGUID(ref kind, ref camera); IntPtr list; int n; if (MFEnumDeviceSources(a, out list, out n) < 0) return l;
+            for (int i = 0; i < n; i++) { IntPtr p = Marshal.ReadIntPtr(list, i * IntPtr.Size); IActivate x = (IActivate)Marshal.GetObjectForIUnknown(p); Marshal.Release(p); IntPtr s; int len; if (((IAttr)x).GetAllocatedString(ref called, out s, out len) >= 0) { l.Add(Again(l, Marshal.PtrToStringUni(s))); Marshal.FreeCoTaskMem(s); } Marshal.ReleaseComObject(x); }
+            if (list != IntPtr.Zero) Marshal.FreeCoTaskMem(list); l.RemoveAll(delegate(string s) { return s.StartsWith(Stage.Name); }); return l;
+        }
+        static string Again(List<string> l, string s) { string t = s; for (int j = 2; l.Contains(t); j++) t = s + " (" + j + ")"; return t; }
+        public Lens(string skip, string only, string prefer)
+        {
+            List<string> met = new List<string>(); bool exact = false;
             MF.Start(); IAttr a; MF.Ok(MFCreateAttributes(out a, 2), "cameras"); a.SetGUID(ref kind, ref camera); IntPtr list; int n; MF.Ok(MFEnumDeviceSources(a, out list, out n), "cameras"); if (n == 0) Seen = "";
             for (int i = 0; i < n; i++)
             {
                 IntPtr p = Marshal.ReadIntPtr(list, i * IntPtr.Size); IActivate x = (IActivate)Marshal.GetObjectForIUnknown(p); Marshal.Release(p); IntPtr s; int len; string name = ""; if (((IAttr)x).GetAllocatedString(ref called, out s, out len) >= 0) { name = Marshal.PtrToStringUni(s); Marshal.FreeCoTaskMem(s); } Seen = i == 0 ? name : Seen + ", " + name;
-                if (act == null && (skip == null || !name.StartsWith(skip)) && (only == null || name.StartsWith(only))) { act = x; Name = name; } else Marshal.ReleaseComObject(x);
+                string mine = Again(met, name); met.Add(mine); bool hit = !exact && prefer != "" && mine == prefer;
+                if ((act == null || hit) && (skip == null || !name.StartsWith(skip)) && (only == null || name.StartsWith(only))) { if (act != null) Marshal.ReleaseComObject(act); act = x; Name = mine; exact = hit; } else Marshal.ReleaseComObject(x);
             }
             Marshal.FreeCoTaskMem(list); if (act == null) throw new IOException("no camera");
             try
@@ -104,6 +115,7 @@ namespace DeskFlip
         void Say(Peer p, bool on) { Pill x = new Pill(); x.Key = "cam"; x.Pc = p.Name; x.Title = on ? p.Name + " is using your camera" : p.Name + " can use your camera"; x.Detail = on ? "It's on now" : "Off until a program opens it"; x.Button = "Stop"; x.Do = delegate { Lend(null); }; eng.ShowPill(x); }
         public void Lend(Peer p)
         {
+            if (p != null && (p.State & PcState.Tells) != 0 && (p.State & PcState.Cam) == 0) { eng.Hud(p.Name + " can't add a camera", "That needs Windows 11 on it.", true); return; }
             int j = Interlocked.Increment(ref job); to = p; eng.DropPill("cam"); if (p == null) return; wanted = Environment.TickCount - 100000; Say(p, false); Journal.Write("This PC's camera was lent to " + p.Name);
             Thread t = new Thread(delegate()
             {
@@ -118,7 +130,7 @@ namespace DeskFlip
 #if SIM
             int w = 640, h = 480, n = 0;
 #else
-            Lens l = new Lens(Stage.Name, null); int w = l.W, h = l.H; Log.Write("Camera on: " + l.Name + ", " + w + "x" + h);
+            string pick = eng.Cfg.Camera; Lens l = new Lens(Stage.Name, null, pick); int w = l.W, h = l.H; Log.Write("Camera on: " + l.Name + ", " + w + "x" + h);
 #endif
             Filmer f = null; int offer = Environment.TickCount;
             try
@@ -129,7 +141,7 @@ namespace DeskFlip
 #if SIM
                     n++; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) q[y * w + x] = y < 20 ? 0xFF0000u : (uint)(x * 255 / w << 8 | (n * 4 & 255)); Thread.Sleep(33);
 #else
-                    if (!l.Next(q)) continue;
+                    if (eng.Cfg.Camera != pick) return; if (!l.Next(q)) continue;      // another one was picked: start again with that
 #endif
                     byte[] b = f.Frame(q, w); if (b != null) Put(p, 1, b, w, h); if (unchecked(Environment.TickCount - offer) > 1000) { offer = Environment.TickCount; Put(p, 0, null, 0, 0); }
                 }
@@ -171,7 +183,7 @@ namespace DeskFlip
                     return;
                 }
                 if (from == null) return; int w = r.ReadInt16(), h = r.ReadInt16(), n = r.ReadInt32(); if (w < 16 || h < 16 || w > 1280 || h > 720 || n < 7 || n > 2000000) return; byte[] b = r.ReadBytes(n); if (b.Length != n) return;
-                if (px == null || fw != w || fh != h) { px = new uint[w * h]; fw = w; fh = h; } if (film == null) { if (b[0] != 1) return; film = new Projector(); }
+                if (px == null || fw != w || fh != h) { px = new uint[w * h]; fw = w; fh = h; } if (b[0] == 1 && film != null) { film.End(); film = null; } if (film == null) { if (b[0] != 1) return; film = new Projector(); }      // it starts afresh with another camera
                 fixed (uint* q = px) { try { if (!film.Show(b, q, w, new Rectangle(0, 0, w, h))) return; } catch (Exception e) { Log.Write("Camera picture: " + e.Message); film.End(); film = null; return; } Fit(q, w, h); }
             }
         }

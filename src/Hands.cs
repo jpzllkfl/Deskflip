@@ -20,7 +20,7 @@ using System.Windows.Forms;
 
 namespace DeskFlip
 {
-    enum Hand : byte { Catch = 1, Throw, Ready, Caught, Nothing, Up, Done }
+    enum Hand : byte { Catch = 1, Throw, Ready, Caught, Nothing, Up, Done, Browse }
 
     // In the main program: talks to the helper, and to the other PCs.
     class Hands
@@ -67,6 +67,8 @@ namespace DeskFlip
             BinaryWriter w = to; if (w == null) return;
             lock (gate) try { MemoryStream m = new MemoryStream(); BinaryWriter b = new BinaryWriter(m, Encoding.UTF8); b.Write((byte)h); more(b); b.Flush(); w.Write(m.ToArray()); w.Flush(); } catch { }
         }
+        // Starts your browser as you, not as administrator.
+        public bool Browse(string exe, string u) { if (to == null) return false; Say(Hand.Browse, delegate(BinaryWriter w) { w.Write(0); w.Write(exe); w.Write(u); }); return true; }
         void Heard(BinaryReader r)
         {
             Hand h = (Hand)r.ReadByte(); int id = r.ReadInt32();
@@ -350,6 +352,7 @@ namespace DeskFlip
         {
             Hand h = (Hand)r.ReadByte(); int n = r.ReadInt32();
             if (h == Hand.Ready) { bool ok = r.ReadBoolean(); if (n == id) { good = ok; ready.Set(); } return; }
+            if (h == Hand.Browse) { string exe = r.ReadString(), u = r.ReadString(); try { ProcessStartInfo s = new ProcessStartInfo(exe, "\"" + u + "\""); s.UseShellExecute = false; Process.Start(s); } catch (Exception) { } return; }
             int x = r.ReadInt32(), y = r.ReadInt32(); string[] f = null;
             if (h == Hand.Throw) { f = new string[r.ReadInt32()]; for (int i = 0; i < f.Length; i++) f[i] = r.ReadString(); ready.Reset(); good = false; id = n; }
             BeginInvoke((Action)delegate

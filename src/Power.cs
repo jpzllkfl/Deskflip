@@ -10,7 +10,7 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16, SigningIn = 32, Video = 64; }
+    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16, SigningIn = 32, Video = 64, Cable = 128, Cam = 256, Tells = 512; }
 
     partial class Engine
     {

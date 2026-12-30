@@ -428,22 +428,48 @@ namespace DeskFlip
         {
             Friend f = eng.Trust.Of(one); string key = one, n = f.Name; Peer p = eng.Net.Find(n); if (p != null && p.Id != key) p = null; LinkAt("\u2190  All PCs", L, y - 14, delegate { one = ""; Settle = true; }, "allpcs"); y += 26; Color c = p != null ? Theme.Pc(n) : Theme.Faint;
             Box(R(L, y, 52, 52), Theme.Mix(Theme.Panel, c, .20), 15); Glyph("pc", L + 14, y + 14, 24, c); Text_(n, R(L + 70, y, 360, 30), 20, Theme.Text, true); Text_((p == null ? "Not connected" : p.Tail ? "Connected over Tailscale" : "Connected on this network") + (p != null && p.App != "" ? ", version " + p.App : ""), R(L + 70, y + 28, 400, 22), 13, Theme.Muted);
-            Button("Remove", R(L + PW - 90, y + 8, 90, 36), delegate { if (sure != key) { sure = key; return; } sure = ""; eng.RemovePc(key, n); one = ""; }, false, true, "rm"); if (sure == key) Text_("Press again: it's cut off from all your PCs", R(L + PW - 400, y + 8, 298, 36), 13, Theme.Warn, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 76;
-            float w = (PW - 20) / 2, b = L + w + 20; const float h = 58; Label_("What " + n + " may do on this PC", L, y); y += 28; Surface(R(L, y, w, 3 * h)); Surface(R(b, y, w, 3 * h));
+            Button("Remove", R(L + PW - 90, y + 8, 90, 36), delegate { if (sure != key) { sure = key; return; } sure = ""; eng.RemovePc(key, n); one = ""; }, false, true, "rm"); if (sure == key) Text_("Press again: it's cut off from all your PCs", R(L + PW - 400, y + 8, 298, 36), 13, Theme.Warn, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 68;
+            float w = (PW - 20) / 2, b = L + w + 20; const float h = 51; Label_("What " + n + " may do on this PC", L, y); y += 28; Surface(R(L, y, w, 3 * h)); Surface(R(b, y, w, 3 * h));
             Action<float, float, string, string, char, bool> sw = delegate(float x, float yy, string t, string d, char k, bool first) { bool on = f.Deny.IndexOf(k) < 0; Switch_(R(x, yy, w, h), t, d, on, first, delegate { eng.Trust.Set(key, k, !on); }); };
             sw(L, y, "Use the keyboard and mouse", "Includes unlocking it", May.Control, true); sw(L, y + h, "See windows and screens", "And open programs, if it has control", May.Windows, false); sw(L, y + 2 * h, "Exchange files", "And find ones in Documents, Downloads...", May.Files, false);
             sw(b, y, "Read this PC's clipboard", "Gets what you copy here", May.ReadClip, true); sw(b, y + h, "Put things on this clipboard", "What you copy there can be pasted here", May.WriteClip, false); sw(b, y + 2 * h, "Hear this PC", "Play its sound over there", May.Hear, false);
-            y += 3 * h + 20; Label_("When it may connect", L, y); y += 26; List<string> when = new List<string> { "Any time", "Weekdays 8 to 6", "Outside those", "This network only", "Ask me" }; const string wk = "awenk"; int wi = wk.IndexOf(f.When);
+            y += 3 * h + 13; Label_("When it may connect", L, y); y += 26; List<string> when = new List<string> { "Any time", "Weekdays 8 to 6", "Outside those", "This network only", "Ask me" }; const string wk = "awenk"; int wi = wk.IndexOf(f.When);
             if (f.Until != 0) { Text_("Visiting until " + new DateTime(f.Until, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm") + ". Then it has to ask again.", R(L, y, PW - 160, 40), 13.5f, Theme.Text); Button("Let it stay", R(L + PW - 120, y + 2, 120, 36), delegate { f.Until = 0; f.Deny = ""; cfg.Save(); }); }
             else Segments("when", R(L, y, PW, 40), when, when[Math.Max(0, wi)], delegate(string q) { return null; }, delegate(string q) { eng.Trust.SetWhen(key, wk[when.IndexOf(q)]); });
-            y += 40 + 20; Label_("Sound and calls", L, y); y += 26; Surface(R(L, y, PW, 2 * h + 22)); Switch_(R(L, y, PW, h), "Play it on this PC", p == null ? "Starts when it connects" : "And on its own speakers too", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
+            y += 40 + 12; Label_("Sound and calls", L, y); y += 26; Surface(R(L, y, PW, 2 * h + 22)); Switch_(R(L, y, PW, h), "Play it on this PC", p == null ? "Starts when it connects" : "And on its own speakers too", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
 Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " what's plugged in here", R(L + 18, y + 8, 300, 20), 12.5f, Theme.Muted); y += 22;
-            Switch_(R(L, y, tw, h), "Microphone", eng.Sound.MicId == key ? "Pick CABLE Output" : "Needs VB-CABLE", eng.Sound.MicId == key, true, delegate { eng.Sound.MicTo(eng.Sound.MicId == key ? null : p); });
-            Switch_(R(L + tw, y, tw, h), "Camera", eng.Webcam.To == key ? "Pick DeskFlip Camera" : "Needs Windows 11", eng.Webcam.To == key, true, delegate { eng.Webcam.Lend(eng.Webcam.To == key ? null : p); });
+            Switch_(R(L, y, tw, h), "Microphone", eng.Sound.MicId == key ? "Pick CABLE Output there" : p != null && (p.State & PcState.Cable) != 0 ? "Ready" : "Needs VB-CABLE", eng.Sound.MicId == key, true, delegate { eng.Sound.MicTo(eng.Sound.MicId == key ? null : p); });
+            Switch_(R(L + tw, y, tw, h), "Camera", eng.Webcam.To == key ? "Pick DeskFlip Camera" : p != null && (p.State & PcState.Cam) != 0 ? "Ready" : "Needs Windows 11", eng.Webcam.To == key, true, delegate { eng.Webcam.Lend(eng.Webcam.To == key ? null : p); });
             Switch_(R(L + 2 * tw, y, tw, h), "Controller", eng.Pads.To == key ? "On" : "Needs ViGEmBus", eng.Pads.To == key, true, delegate { eng.Pads.Send(eng.Pads.To == key ? null : p); }); y -= h + 22;
-            if (f.Hear) { Slider("vol", R(b - 60, y + 9, w - 130, 40), f.Vol / 100f, delegate(float v) { f.Vol = (int)Math.Round(v * 100); volAt = Environment.TickCount; }); Button(f.Mute ? "Only here" : "Both", R(L + PW - 176, y + 11, 96, 36), delegate { eng.Sound.Hush(key, !f.Mute); }, false, true, "hush"); }
+            Gear(R(L, y + 2 * h + 30, PW, 36));
+            if (f.Hear) { Slider("vol", R(b - 60, y + 6, w - 130, 40), f.Vol / 100f, delegate(float v) { f.Vol = (int)Math.Round(v * 100); volAt = Environment.TickCount; }); Button(f.Mute ? "Only here" : "Both", R(L + PW - 176, y + 8, 96, 36), delegate { eng.Sound.Hush(key, !f.Mute); }, false, true, "hush"); }
         }
         int volAt;
+        // The speakers, microphone and webcam of this PC. Looked up in the background, since asking can take a moment.
+        List<string> outs = new List<string>(), mics = new List<string>(), cams = new List<string>(); int gearAt; bool asking; readonly System.Windows.Forms.Timer meter = new System.Windows.Forms.Timer();
+        void Gear(RectangleF r)
+        {
+            if (!asking && (gearAt == 0 || unchecked(Environment.TickCount - gearAt) > 4000))
+            {
+                asking = true;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    List<string> a = new List<string>(), b = new List<string>(), c = new List<string>();
+                    try { foreach (Sound.Item x in Sound.Devices(false)) if (!x.Name.StartsWith("CABLE")) a.Add(x.Name); foreach (Sound.Item x in Sound.Devices(true)) if (!x.Name.StartsWith("CABLE")) b.Add(x.Name); } catch (Exception e) { Log.Write("Sound devices: " + e.Message); }
+                    try { c = Lens.Names(); } catch (Exception e) { Log.Write("Cameras: " + e.Message); }
+                    try { BeginInvoke((Action)delegate { outs = a; mics = b; cams = c; gearAt = Environment.TickCount | 1; asking = false; Invalidate(); }); } catch { asking = false; }
+                });
+            }
+            float w = (r.Width - 20) / 3; Pick_("speakers", R(r.X + 2 * (w + 10), r.Y, w, r.Height), "Speakers", outs, cfg.Speakers, delegate(string s) { cfg.Speakers = s; }); Pick_("mic", R(r.X, r.Y, w, r.Height), "Microphone", mics, cfg.Microphone, delegate(string s) { cfg.Microphone = s; }); Pick_("cam", R(r.X + w + 10, r.Y, w, r.Height), "Camera", cams, cfg.Camera, delegate(string s) { cfg.Camera = s; });
+            // Say something, and see that it's heard.
+            bool on = eng.Sound.MicId != ""; if (on) { float x = r.X + 10, l = w - 20; Box(R(x, r.Bottom + 5, l, 4), Theme.Raised, 2); float v = eng.Sound.Level / 100f; if (v > 0) Box(R(x, r.Bottom + 5, Math.Max(4, l * v), 4), Theme.Text, 2); }
+            if (meter.Interval != 90) { meter.Interval = 90; meter.Tick += delegate { if (!Visible || one == "" || eng.Sound.MicId == "") meter.Stop(); else Invalidate(); }; } if (on && !meter.Enabled) meter.Start();
+        }
+        void Pick_(string key, RectangleF r, string what, List<string> of, string now, Action<string> set)
+        {
+            bool gone = now != "" && gearAt != 0 && !of.Contains(now); List<string> l = new List<string> { what == "Camera" ? "The first one" : "Whatever Windows uses" }; l.AddRange(of);
+            Menu_("gear" + key, r, now == "" ? what + ": automatic" : gone ? what + ": unplugged" : now, l, delegate(int i) { set(i == 0 ? "" : l[i]); cfg.Save(); });
+        }
         string sure = "";
 
         // ---- Settings
@@ -452,7 +478,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
         {
             bool set = fix != null && cfg.Fixed.Contains(fix); if (set) d = "Set by your organization"; int st = set ? 0 : Click_(t, RectangleF.Inflate(r, -4, -4), delegate { flip(); cfg.Save(); }, 10); float h = To("h" + t, st > 0 ? 1 : 0), v = To("v" + t, on ? 1 : 0);
             if (h > 0) Box(RectangleF.Inflate(r, -4, -4), Theme.Mix(Theme.Panel, Theme.Raised, h * .7), 10); if (!first) Rule(r.X + 18, r.Y, r.Width - 18);
-            Text_(t, R(r.X + 18, r.Y + 9, r.Width - 92, 22), 14, Theme.Text, true); Text_(d, R(r.X + 18, r.Y + 30, r.Width - 88, 20), 12.5f, Theme.Muted);
+            float mid = (r.Height - 40) / 2; Text_(t, R(r.X + 18, r.Y + mid, r.Width - 92, 22), 14, Theme.Text, true); Text_(d, R(r.X + 18, r.Y + mid + 21, r.Width - 88, 20), 12.5f, Theme.Muted);
             RectangleF s = R(r.Right - 60, r.Y + r.Height / 2 - 12, 42, 24); Box(s, Theme.Mix(Theme.Raised, Theme.Text, v), 12, v > .5f ? (Color?)null : Theme.Mix(Theme.Line, Theme.Text, .18)); float z = 16 + 2 * v; Box(R(s.X + 4 - v + v * 18, s.Y + 12 - z / 2, z, z), Theme.Mix(Theme.Muted, Theme.Back, v), z / 2);
         }
         string unlockNote = "";

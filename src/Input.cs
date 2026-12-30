@@ -410,6 +410,7 @@ namespace DeskFlip
                 uint id = (isDown ? flag << 1 : flag) | (data << 16);
                 if (t == null)
                 {
+                    if (flag == 2 && eng.Links != null && eng.Links.HookDown(m.pt.X, m.pt.Y)) return true; if (flag == 4 && eng.Links != null && eng.Links.HookUp()) return true;
                     if (isDown) localButtons.Add(id); else localButtons.Remove(id);
                     return false;
                 }

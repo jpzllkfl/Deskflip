@@ -59,9 +59,19 @@ namespace DeskFlip
 
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class Enumerator { }
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IEnumerator_ { [PreserveSig] int EnumAudioEndpoints(int f, int m, out IntPtr d); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); }
+        interface IEnumerator_ { [PreserveSig] int EnumAudioEndpoints(int f, int m, out IList_ d); [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IDevice d); [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IDevice d); }
+        [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IList_ { [PreserveSig] int GetCount(out int n); [PreserveSig] int Item(int i, out IDevice d); }
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct KEY { public Guid g; public int id; } [StructLayout(LayoutKind.Sequential)] struct VARIANT { public ushort vt, a, b, c; public IntPtr p, q; }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IProps { [PreserveSig] int GetCount(out int n); [PreserveSig] int GetAt(int i, out KEY k); [PreserveSig] int GetValue(ref KEY k, out VARIANT v); }
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref VARIANT v);
+        // Not in the documentation, but how every sound switcher has done it since Windows 7.
+        [ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")] class Policy { }
+        [ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPolicy { void a(); void b(); void c(); void d(); void e(); void f(); void g(); void h(); void i(); void j(); [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role); }
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int OpenPropertyStore(int a, out IntPtr s); [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
+        interface IDevice { [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o); [PreserveSig] int OpenPropertyStore(int a, out IProps s); [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id); }
         [ComImport, Guid("1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         interface IClient
         {
@@ -77,6 +87,30 @@ namespace DeskFlip
         static void Ok(int hr, string what) { if (hr < 0) throw new IOException(what + ", 0x" + hr.ToString("X8")); }
         static string Default(IEnumerator_ e, bool mic) { IDevice d; string id; return e.GetDefaultAudioEndpoint(mic ? 1 : 0, 0, out d) < 0 || d.GetId(out id) < 0 ? "" : id; }
 
+        // ---- the microphones and speakers plugged in here, by the names Windows shows
+
+        public class Item { public string Name = "", Id = ""; }
+        public static List<Item> Devices(bool mic)
+        {
+            List<Item> l = new List<Item>(); IList_ all; int n; if (((IEnumerator_)new Enumerator()).EnumAudioEndpoints(mic ? 1 : 0, 1, out all) < 0 || all.GetCount(out n) < 0) return l;
+            for (int i = 0; i < n; i++)
+            {
+                IDevice d; IProps s; Item x = new Item(); if (all.Item(i, out d) < 0 || d.GetId(out x.Id) < 0 || d.OpenPropertyStore(0, out s) < 0) continue;
+                KEY k = new KEY(); k.g = new Guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"); k.id = 14; VARIANT v; if (s.GetValue(ref k, out v) < 0) continue; if (v.vt == 31) x.Name = Marshal.PtrToStringUni(v.p); PropVariantClear(ref v); if (x.Name == "") continue;
+                string name = x.Name; for (int j = 2; l.Exists(delegate(Item o) { return o.Name == x.Name; }); j++) x.Name = name + " (" + j + ")"; l.Add(x);      // two of the same kind
+            }
+            return l;
+        }
+        // The one asked for if it's plugged in, or else the one Windows uses.
+        static string Chosen(IEnumerator_ e, bool mic, string want) { if (!string.IsNullOrEmpty(want)) { Item x = Devices(mic).Find(delegate(Item o) { return o.Name == want; }); if (x != null) return x.Id; } return Default(e, mic); }
+        // VB-CABLE's installer often makes itself this PC's speakers. Programs would then play into the pretend microphone, and the others on
+        // a call would hear themselves. Hands the sound back to real speakers. "" when nothing was wrong, null when there are none.
+        public static string FreeSpeakers(string skip = "VB-Audio")
+        {
+            IEnumerator_ e = (IEnumerator_)new Enumerator(); string now = Default(e, false); List<Item> l = Devices(false); Item at = l.Find(delegate(Item o) { return o.Id == now; }); if (at == null || !at.Name.StartsWith(Cable, StringComparison.OrdinalIgnoreCase)) return "";
+            Item to = l.Find(delegate(Item o) { return !o.Name.StartsWith("CABLE", StringComparison.OrdinalIgnoreCase) && o.Name.IndexOf(skip, StringComparison.OrdinalIgnoreCase) < 0; }); if (to == null) return null; IPolicy p = (IPolicy)new Policy(); for (int i = 0; i < 3; i++) Ok(p.SetDefaultEndpoint(to.Id, i), "choosing speakers"); return to.Name;
+        }
+
         void Record()
         {
             bool told = false;
@@ -84,14 +118,14 @@ namespace DeskFlip
             {
                 lock (gate) if (listeners.Count == 0) { recording = false; return; }
                 try { Loopback(delegate(short[] s) { Send(s); }, delegate { if (stop) return false; lock (gate) return listeners.Count > 0; }); told = false; }
-                catch (Exception e) { if (!told) { told = true; Log.Write("Sound: " + e.Message); } Thread.Sleep(3000); }     // no speakers plugged in, or they were just changed
+                catch (Exception e) { if (!told) { told = true; Log.Write("Sound: " + e.Message); List<Peer> all; lock (gate) all = new List<Peer>(listeners.Values); foreach (Peer p in all) eng.Tell1(p, "No sound from " + eng.Cfg.Name, e.Message.StartsWith("no speakers") ? "Windows needs speakers there before it plays anything. A monitor with sound will do." : e.Message); } Thread.Sleep(3000); }     // no speakers plugged in, or they were just changed
             }
         }
         // Hands over 10 ms at a time until told to stop, or the speakers change.
-        public static void Loopback(Action<short[]> got, Func<bool> on) { Capture(false, got, on); }
-        public static void Capture(bool mic, Action<short[]> got, Func<bool> on)
+        public static void Loopback(Action<short[]> got, Func<bool> on) { Capture(false, null, got, on); }
+        public static void Capture(bool mic, Func<string> want, Action<short[]> got, Func<bool> on)
         {
-            IEnumerator_ e = (IEnumerator_)new Enumerator(); IDevice d; Ok(e.GetDefaultAudioEndpoint(mic ? 1 : 0, 0, out d), mic ? "no microphone" : "no speakers"); string id = Default(e, mic); object o; Guid g = typeof(IClient).GUID; Ok(d.Activate(ref g, 23, IntPtr.Zero, out o), "speakers"); IClient c = (IClient)o; WAVEFORMATEX f = Format();
+            IEnumerator_ e = (IEnumerator_)new Enumerator(); IDevice d; string id = Chosen(e, mic, want == null ? "" : want()); if (id == "") throw new IOException(mic ? "no microphone" : "no speakers"); Ok(e.GetDevice(id, out d), mic ? "no microphone" : "no speakers"); object o; Guid g = typeof(IClient).GUID; Ok(d.Activate(ref g, 23, IntPtr.Zero, out o), "speakers"); IClient c = (IClient)o; WAVEFORMATEX f = Format();
             Ok(c.Initialize(0, (mic ? 0u : 0x00020000u) | 0x80000000u | 0x08000000u, 2000000, 0, ref f, IntPtr.Zero), "recording"); g = typeof(ICapture).GUID; Ok(c.GetService(ref g, out o), "recorder"); ICapture r = (ICapture)o; Ok(c.Start(), "starting");
             try
             {
@@ -99,7 +133,7 @@ namespace DeskFlip
                 while (on())
                 {
                     uint n; Ok(r.GetNextPacketSize(out n), "reading");
-                    if (n == 0) { Thread.Sleep(3); if (++tick % 300 == 0 && Default(e, mic) != id) return; continue; }
+                    if (n == 0) { Thread.Sleep(3); if (++tick % 300 == 0 && Chosen(e, mic, want == null ? "" : want()) != id) return; continue; }
                     IntPtr p; uint fl; ulong a, b; Ok(r.GetBuffer(out p, out n, out fl, out a, out b), "reading"); short[] t = new short[n * 2]; if ((fl & 2) == 0) Marshal.Copy(p, t, 0, t.Length); r.ReleaseBuffer(n);
                     for (int i = 0; i < t.Length; i++) { block[have++] = t[i]; if (have == block.Length) { got(block); block = new short[Step * 2]; have = 0; } }
                 }
@@ -112,22 +146,39 @@ namespace DeskFlip
         public const string Cable = "CABLE Input"; volatile Peer micTo; int micJob; public string MicOn { get { Peer p = micTo; return p == null ? "" : p.Name; } } public string MicId { get { Peer p = micTo; return p == null ? "" : p.Id; } }
         public void MicTo(Peer p)
         {
+            // It says what it can do, and it can't do this yet.
+            if (p != null && (p.State & PcState.Tells) != 0 && (p.State & PcState.Cable) == 0) { Packet k = new Packet(Msg.Link); k.W.Write("https://vb-audio.com/Cable/"); p.Send(k); eng.Hud(p.Name + " needs VB-CABLE first", "It's free. Its page is open on " + p.Name + ". Install it, restart, and try again.", true); return; }
             int j = Interlocked.Increment(ref micJob); micTo = p; if (eng.DropPill != null) eng.DropPill("mic"); if (p == null) return; Journal.Write("This PC's microphone was sent to " + p.Name);
             if (eng.ShowPill != null) { Pill x = new Pill(); x.Key = "mic"; x.Pc = p.Name; x.Title = p.Name + " can hear you"; x.Detail = "This PC's microphone is on"; x.Button = "Stop"; x.Do = delegate { MicTo(null); }; eng.ShowPill(x); }
             Thread t = new Thread(delegate()
             {
                 Func<bool> on = delegate { return !stop && j == micJob && !p.Closed; };
-                try { while (on()) Capture(true, delegate(short[] s) { eng.Net.SendBulk(p, 2, Frame(Msg.Mic, s, p.Tail, 0)); }, on); } catch (Exception e) { Log.Write("Microphone: " + e.Message); if (!p.Closed) eng.Hud("The microphone isn't working", e.Message.StartsWith("no microphone") ? "There's none plugged in here." : e.Message.Contains("80070005") ? "Windows is keeping it from desktop apps. Allow them in Settings, Privacy, Microphone." : e.Message, true); }
-                if (j == micJob) MicTo(null);
+                int heard = 0, tries = 0;
+                // Unplugged in the middle of a call: carry on with another one, or with this one when it's back.
+                while (on()) try { Capture(true, delegate { return eng.Cfg.Microphone; }, delegate(short[] s) { heard = Environment.TickCount | 1; tries = 0; Level = Loud(s, Level); eng.Net.SendBulk(p, 2, Frame(Msg.Mic, s, p.Tail, 0)); }, on); } catch (Exception e) { if (heard != 0 && on() && ++tries < 20) { Level = 0; Thread.Sleep(500); continue; } Log.Write("Microphone: " + e.Message); if (!p.Closed) eng.Hud("The microphone isn't working", e.Message.StartsWith("no microphone") ? "There's none plugged in here." : e.Message.Contains("80070005") ? "Windows is keeping it from desktop apps. Allow them in Settings, Privacy, Microphone." : e.Message, true); break; }
+                Level = 0; if (j == micJob) MicTo(null);
             }); t.IsBackground = true; t.Name = "mic"; t.Priority = ThreadPriority.AboveNormal; t.Start();
         }
+        // How loud you are, 0 to 100, for the meter. Rises at once and falls slowly.
+        public volatile int Level; static int Loud(short[] s, int was) { int top = 0; foreach (short x in s) top = Math.Max(top, Math.Abs((int)x)); int v = top < 30 ? 0 : (int)Math.Min(100, Math.Max(0, 100 + 20 * Math.Log10(top / 32768.0) * 1.7)); return Math.Max(v, was - 3); }
         Packet Frame(Msg m, short[] s, bool small, int n) { Packet k = new Packet(m); k.W.Write(n); k.W.Write(small); byte[] b; if (small) b = Squeeze(s); else { b = new byte[s.Length * 2]; Buffer.BlockCopy(s, 0, b, 0, b.Length); } k.W.Write(b.Length); k.W.Write(b); return k; }
         // Here it goes into a virtual cable, whose other end programs see as a microphone.
         int told; public static bool HasCable { get { return Player.Find(Cable) >= 0; } }
         public void HeardMic(Peer p, BinaryReader r)
         {
             if (!eng.Trust.Can(p, May.Control)) return; short[] s = Unpack(r); if (s == null) return; string key = "mic " + p.Id; Player x;
-            lock (gate) if (!players.TryGetValue(key, out x)) { if (!HasCable) { if (unchecked(Environment.TickCount - told) > 20000 || told == 0) { told = Environment.TickCount; eng.Tell1(p, eng.Cfg.Name + " needs a virtual audio cable", "Install VB-CABLE on it, then pick CABLE Output as the microphone in Teams."); } return; } players[key] = x = new Player(p.Name, Cable); }
+            lock (gate) if (!players.TryGetValue(key, out x)) { if (!HasCable) { if (unchecked(Environment.TickCount - told) > 20000 || told == 0) { told = Environment.TickCount; eng.Tell1(p, eng.Cfg.Name + " needs a virtual audio cable", "Install VB-CABLE on it, then pick CABLE Output as the microphone in Teams."); } return; } players[key] = x = new Player(p.Name, Cable);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        string to = FreeSpeakers(); if (to == "") return; Log.Write(to == null ? "The only speakers are the pretend microphone" : "Sound goes to " + to + " again, not into the pretend microphone");
+                        if (to != null) { eng.Tell1(p, eng.Cfg.Name + "'s sound plays on " + to, "VB-CABLE had taken over, and callers would have heard themselves."); }
+                        else eng.Tell1(p, "Callers may hear themselves", eng.Cfg.Name + " has no speakers but VB-CABLE. Plug any in, or use a monitor with sound.");
+                    }
+                    catch (Exception e) { Log.Write("Speakers: " + e.Message); }
+                });
+            }
             x.Add(s);
         }
         static short[] Unpack(BinaryReader r) { r.ReadInt32(); bool small = r.ReadBoolean(); int n = r.ReadInt32(); if (n < 1 || n > 20000) return null; byte[] b = r.ReadBytes(n); if (small) return Expand(b); short[] s = new short[b.Length / 2]; Buffer.BlockCopy(b, 0, s, 0, s.Length * 2); return s; }
@@ -179,7 +230,7 @@ namespace DeskFlip
         public void Heard(Peer p, BinaryReader r)
         {
             short[] s = Unpack(r); if (s == null) return;
-            Friend f = eng.Trust.Of(p.Id); if (f == null || !f.Hear) return; Player x; lock (gate) if (!players.TryGetValue(p.Id, out x)) players[p.Id] = x = new Player(p.Name); if (f.Vol < 100) for (int i = 0; i < s.Length; i++) s[i] = (short)(s[i] * f.Vol * f.Vol / 10000); x.Add(s);
+            Friend f = eng.Trust.Of(p.Id); if (f == null || !f.Hear) return; Player x; lock (gate) if (!players.TryGetValue(p.Id, out x)) players[p.Id] = x = new Player(p.Name, delegate { return eng.Cfg.Speakers; }); if (f.Vol < 100) for (int i = 0; i < s.Length; i++) s[i] = (short)(s[i] * f.Vol * f.Vol / 10000); x.Add(s);
         }
 
         public class Player
@@ -191,9 +242,19 @@ namespace DeskFlip
             [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct WAVEOUTCAPS { public short mid, pid; public int ver; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string name; public int formats; public short channels, res; public int support; }
             [DllImport("winmm.dll")] static extern int waveOutGetNumDevs(); [DllImport("winmm.dll", CharSet = CharSet.Unicode)] static extern int waveOutGetDevCapsW(IntPtr i, out WAVEOUTCAPS c, int n);
             public static int Find(string starts) { for (int i = 0; i < waveOutGetNumDevs(); i++) { WAVEOUTCAPS c; if (waveOutGetDevCapsW(new IntPtr(i), out c, Marshal.SizeOf(typeof(WAVEOUTCAPS))) == 0 && c.name.StartsWith(starts, StringComparison.OrdinalIgnoreCase)) return i; } return -1; }
-            readonly string device;
-            public Player(string n) : this(n, null) { }
-            public Player(string n, string dev) { name = n; device = dev; Thread t = new Thread(Play); t.IsBackground = true; t.Name = "speaker"; t.Priority = ThreadPriority.AboveNormal; t.Start(); }
+            // Windows numbers these its own way, but tells which is which.
+            [DllImport("winmm.dll")] static extern int waveOutMessage(IntPtr dev, int m, out IntPtr n, IntPtr z); [DllImport("winmm.dll")] static extern int waveOutMessage(IntPtr dev, int m, IntPtr s, IntPtr n);
+            static int Named(string want)
+            {
+                if (string.IsNullOrEmpty(want)) return -1; Item x = Devices(false).Find(delegate(Item o) { return o.Name == want; }); if (x == null) return -1;
+                for (int i = 0; i < waveOutGetNumDevs(); i++) { IntPtr n; if (waveOutMessage(new IntPtr(i), 0x812, out n, IntPtr.Zero) != 0 || (int)n < 2 || (int)n > 4096) continue; IntPtr m = Marshal.AllocHGlobal((int)n); try { if (waveOutMessage(new IntPtr(i), 0x811, m, n) == 0 && string.Equals(Marshal.PtrToStringUni(m), x.Id, StringComparison.OrdinalIgnoreCase)) return i; } finally { Marshal.FreeHGlobal(m); } }
+                return -1;
+            }
+            readonly string device; readonly Func<string> want;
+            public Player(string n) : this(n, null, null) { }
+            public Player(string n, string dev) : this(n, dev, null) { }
+            public Player(string n, Func<string> w) : this(n, null, w) { }
+            Player(string n, string dev, Func<string> w) { name = n; device = dev; want = w; Thread t = new Thread(Play); t.IsBackground = true; t.Name = "speaker"; t.Priority = ThreadPriority.AboveNormal; t.Start(); }
             // Clocks drift and networks bunch things up. More than a fifth of a second behind, skip ahead.
             public void Add(short[] s) { if (s.Length == 0) return; lock (queue) { queue.Enqueue(s); if (queue.Count > 20) while (queue.Count > 8) queue.Dequeue(); Monitor.Pulse(queue); } }
             public void Stop() { stop = true; lock (queue) Monitor.PulseAll(queue); }
@@ -202,12 +263,12 @@ namespace DeskFlip
                 int size = Marshal.SizeOf(typeof(WAVEHDR)); bool told = false;
                 while (!stop)
                 {
-                    IntPtr h; WAVEFORMATEX f = Format(); int e = waveOutOpen(out h, device == null ? -1 : Find(device), ref f, IntPtr.Zero, IntPtr.Zero, 0); if (e != 0) { if (!told) Log.Write("Sound from " + name + ": no speakers here"); told = true; lock (queue) queue.Clear(); Thread.Sleep(3000); continue; }
+                    IntPtr h; WAVEFORMATEX f = Format(); string on_ = want == null ? "" : want(); int e = waveOutOpen(out h, device != null ? Find(device) : Named(on_), ref f, IntPtr.Zero, IntPtr.Zero, 0); if (e != 0) { if (!told) Log.Write("Sound from " + name + ": no speakers here"); told = true; lock (queue) queue.Clear(); Thread.Sleep(3000); continue; }
                     told = false; const int N = 8; IntPtr[] hdr = new IntPtr[N], mem = new IntPtr[N]; bool[] busy = new bool[N]; for (int i = 0; i < N; i++) { hdr[i] = Marshal.AllocHGlobal(size); mem[i] = Marshal.AllocHGlobal(20000 * 4); }
                     try
                     {
                         bool flowing = false, held = false; int idle = 0, lead = 0;
-                        while (!stop)
+                        while (!stop && (want == null || want() == on_))
                         {
                             int free = -1, on = 0; for (int i = 0; i < N; i++) { if (busy[i] && (((WAVEHDR)Marshal.PtrToStructure(hdr[i], typeof(WAVEHDR))).flags & 1) != 0) { waveOutUnprepareHeader(h, hdr[i], size); busy[i] = false; } if (busy[i]) on++; else if (free < 0) free = i; }
                             short[] s = null; lock (queue) { if (on == 0 && !held) flowing = false; if (!flowing && queue.Count >= 6) { flowing = held = true; lead = 0; waveOutPause(h); } if (flowing && free >= 0 && queue.Count > 0) s = queue.Dequeue(); else Monitor.Wait(queue, 4); }

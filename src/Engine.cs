@@ -35,7 +35,7 @@ namespace DeskFlip
         public WindowShare Windows;
         public PortalHost Portals;
         public Desk Desk;
-        public Hands Hands; public Sound Sound;
+        public Hands Hands; public Sound Sound; public Links Links;
         public Action<Pill> ShowPill; public Action<string> DropPill;
         public Action UpdateAsked;
         public IntPtr Placed;               // the last window put somewhere while it was open: it gets the keyboard afterwards
@@ -746,7 +746,8 @@ namespace DeskFlip
                 case Msg.Power: { string w = r.ReadString(); Journal.Write(p.Name + " asked for: " + w); PowerHere(w, p.Name); return; }
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
                 case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
-                case Msg.Link: { string u = r.ReadString(); Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
+                case Msg.WebUsed: if (Links != null) Links.Heard(p, r.ReadInt64()); return;
+                case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); ThreadPool.QueueUserWorkItem(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
                 case Msg.Find: OnFind(p, r.ReadString()); return;
                 case Msg.Fetch: OnFetch(p, r.ReadString()); return;
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
@@ -754,7 +755,7 @@ namespace DeskFlip
                     controller = p; if (t == Msg.Button || t == Msg.Key) Knock(t == Msg.Button);
                     if (t == Msg.Move) { int dx = r.ReadInt32(), dy = r.ReadInt32(); MoveFromPeer(p, dx, dy); }
                     else if (t == Msg.Key) { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool ext = r.ReadBoolean(), up = r.ReadBoolean(); if (r.BaseStream.Position < r.BaseStream.Length) Injector.MatchLocks(r.ReadByte()); Injector.Key(vk, sc, ext, up); }
-                    else if (t == Msg.Button) { uint f = r.ReadUInt32(); Injector.Button(f, r.ReadUInt32()); }
+                    else if (t == Msg.Button) { uint f = r.ReadUInt32(), d = r.ReadUInt32(); if (Links != null && (f == 2 || f == 4)) { Native.POINT c; Native.GetCursorPos(out c); Links.Point_ at; at.X = c.X; at.Y = c.Y; if (Links.Press(f, f == 2 ? Native.GetAncestor(Native.WindowFromPoint(c), 2) : IntPtr.Zero, at, true)) return; } Injector.Button(f, d); }
                     else { int d = r.ReadInt32(); Injector.Wheel(d, r.ReadBoolean()); }
                     return;
                 case Msg.Release: Injector.ReleaseAll(); return;
