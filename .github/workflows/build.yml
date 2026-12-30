@@ -44,6 +44,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
+          if ([Reflection.Assembly]::LoadFile("$pwd\out\DeskFlip.exe").GetManifestResourceNames() -notcontains 'DeskFlipCam.dll') { throw 'The camera part is missing from DeskFlip.exe' } else { 'The camera part is in' }
           New-Item pack -ItemType Directory | Out-Null
           Copy-Item out/DeskFlip.exe, out/DeskFlipHand.exe, Install.cmd, Uninstall.cmd, 'docs/Read me.txt' pack
           Compress-Archive pack/* DeskFlip.zip
