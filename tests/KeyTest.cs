@@ -27,7 +27,8 @@ namespace DeskFlip
                 IntPtr h1 = new IntPtr(long.Parse(Read(f1 + ".h"))), h2 = new IntPtr(long.Parse(Read(f2 + ".h")));
                 for (int i = 0; i < 4; i++) { IntPtr h = i % 2 == 0 ? h1 : h2; WindowShare.Raise(h, true); T("window " + (i % 2 + 1) + " comes to the front", Until(delegate { return Native.GetForegroundWindow() == h; })); }
                 WindowShare.Raise(h1, true); Until(delegate { return Native.GetForegroundWindow() == h1; });
-                Injector.MatchLocks(2); Thread.Sleep(100); T("locks read back", Injector.Locks() == 2);
+                // Straight after another window comes forward, Windows can still be handing over the state of the locks.
+                Thread.Sleep(300); Injector.MatchLocks(3); Thread.Sleep(150); Injector.MatchLocks(2); Thread.Sleep(150); T("locks read back", Injector.Locks() == 2);
                 Tap(0x41, 0x1E); Injector.MatchLocks(3); Thread.Sleep(100); T("Caps Lock turns on", Injector.Locks() == 3); Tap(0x41, 0x1E); Injector.MatchLocks(2); Thread.Sleep(100); Tap(0x41, 0x1E);
                 foreach (char c in "\u00E9\uD83D\uDE00") Injector.Char(c);
                 bool all = Until(delegate { return Read(f1) == "aAa\u00E9\uD83D\uDE00"; }); T("text arrives, emoji too" + (all ? "" : ": " + Read(f1)), all); T("and nowhere else", Read(f2) == "");
