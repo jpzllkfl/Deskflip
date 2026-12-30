@@ -1,0 +1,27 @@
+# Files dropped on a web page, as in Claude, Teams or Slack.
+name: Dropping on web pages
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Hands.cs', 'tests/ChromeDrop.cs', '.github/workflows/drop.yml']
+permissions:
+  contents: read
+jobs:
+  drop:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        shell: cmd
+        run: |
+          call build.cmd || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.ChromeDrop /out:out\ChromeDrop.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\ChromeDrop.cs || exit /b 1
+      - name: Drop
+        shell: pwsh
+        run: |
+          $c = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          $h = if (Test-Path out\DeskFlipHand.exe) { 'out\DeskFlipHand.exe' } else { 'out\DeskFlip.exe' }
+          & out\ChromeDrop.exe $h $c late
+          & out\ChromeDrop.exe $h $c
+          exit $LASTEXITCODE
