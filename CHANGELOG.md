@@ -1,5 +1,22 @@
 # Changelog
 
+## 5.0.0
+
+Includes everything in 4.1.1 and 4.2.0 below.
+
+- **Controls page.** Brightness and contrast for all your monitors with one slider. Lock, sleep, restart or shut down every PC at once.
+- **Automation page.** Switch layouts, dim or lock at a time of day, or when you open a program. Pick the PC and screen a program always opens on.
+- **Find a file on any PC**, with `Ctrl+Alt+F`. It searches Desktop, Documents, Downloads, Pictures, Videos and Music, and fetches what you pick. PCs that may exchange files with this one can search it too. Turn off **Exchange files** on a PC's page to stop that.
+- **Clipboard history**, with `Ctrl+Alt+V`: what you've copied on any PC, searchable. It's kept in memory only, and password managers are skipped.
+- **Copy a picture of the screen** with `Ctrl+Alt+S`, and paste it on any PC.
+- **Phone remote.** A page on your own network for switching screens, dimming, locking, waking and sending text to your clipboard. Off until you turn it on.
+- **Commands for scripts**, Stream Deck and shortcuts: `DeskFlip.exe /do layout 2`. See [Commands](docs/commands.md).
+- **Hours for each PC:** weekdays, evenings and weekends, this network only, or ask every time. Visitors can be let in for an hour, or only to look.
+- **Sound:** a volume for each PC, and a choice to silence its own speakers.
+- **Monitors one above the other** work properly, even when Windows hides the one showing another PC. DeskFlip now calls them top and bottom.
+- **A record of who connected**, and settings an organization can fix through the registry.
+- **DeskFlip for Linux**, new and early: monitors, keyboard, mouse and text. See [linux](linux/README.md).
+
 ## 4.2.0
 
 - **New PCs have to be allowed.** The pairing code or Tailscale only gets a PC as far as asking. Both PCs show the same six digits, and you choose Allow or Block. PCs you were already using carry on by themselves.

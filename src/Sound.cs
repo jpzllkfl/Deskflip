@@ -13,28 +13,46 @@ namespace DeskFlip
         readonly Engine eng; readonly object gate = new object();
         readonly Dictionary<string, Player> players = new Dictionary<string, Player>(); readonly Dictionary<string, Peer> listeners = new Dictionary<string, Peer>(); bool recording; volatile bool stop;
         public Sound(Engine e) { eng = e; }
-        public void Stop() { stop = true; lock (gate) { foreach (Player p in players.Values) p.Stop(); players.Clear(); listeners.Clear(); } }
+        public void Stop() { stop = true; if (silenced) try { Speakers(false); } catch { } lock (gate) { foreach (Player p in players.Values) p.Stop(); players.Clear(); listeners.Clear(); } }
 
         // ---- choosing whose sound plays here
 
-        public void Joined(Peer p) { Friend f = eng.Trust.Of(p.Id); if (f != null && f.Hear) Tell(p, true); }
-        static void Tell(Peer p, bool on) { Packet k = new Packet(Msg.Hear); k.W.Write(on); p.Send(k); }
+        public void Joined(Peer p) { Friend f = eng.Trust.Of(p.Id); if (f != null && f.Hear) Tell(p, true, f.Mute); }
+        static void Tell(Peer p, bool on, bool hush) { Packet k = new Packet(Msg.Hear); k.W.Write(on); k.W.Write(hush); p.Send(k); }
         public void Hear(string key, bool on)
         {
             Friend f = eng.Trust.Of(key); if (f == null) return; f.Hear = on; eng.Cfg.Save();
-            foreach (Peer p in eng.Net.All()) if (p.Id == key) Tell(p, on);
+            foreach (Peer p in eng.Net.All()) if (p.Id == key) Tell(p, on, f.Mute);
             if (!on) lock (gate) { Player x; if (players.TryGetValue(key, out x)) { x.Stop(); players.Remove(key); } }
         }
-        public void Gone(Peer p) { lock (gate) { listeners.Remove(p.Id); Player x; if (players.TryGetValue(p.Id, out x)) { x.Stop(); players.Remove(p.Id); } } }
+        public void Volume(string key, int v) { Friend f = eng.Trust.Of(key); if (f == null) return; f.Vol = v; eng.Cfg.Save(); }
+        public void Hush(string key, bool on) { Friend f = eng.Trust.Of(key); if (f == null) return; f.Mute = on; eng.Cfg.Save(); if (f.Hear) foreach (Peer p in eng.Net.All()) if (p.Id == key) Tell(p, true, on); }
+
+        // Silences this PC's own speakers while another PC plays its sound, and gives them back afterwards.
+        [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IVolume
+        {
+            [PreserveSig] int a(IntPtr p); [PreserveSig] int b(IntPtr p); [PreserveSig] int c(out uint n); [PreserveSig] int d(float f, ref Guid g); [PreserveSig] int e(float f, ref Guid g); [PreserveSig] int f(out float f); [PreserveSig] int g(out float f); [PreserveSig] int h(uint n, float f, ref Guid g); [PreserveSig] int i(uint n, float f, ref Guid g); [PreserveSig] int j(uint n, out float f); [PreserveSig] int k(uint n, out float f);
+            [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool on, ref Guid g); [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool on);
+        }
+        public static bool? Speakers(bool? mute) { IDevice d; object o; Guid g = typeof(IVolume).GUID, none = Guid.Empty; if (((IEnumerator_)new Enumerator()).GetDefaultAudioEndpoint(0, 0, out d) < 0 || d.Activate(ref g, 23, IntPtr.Zero, out o) < 0) return null; IVolume v = (IVolume)o; bool was; if (v.GetMute(out was) < 0) return null; if (mute != null && mute != was) v.SetMute(mute.Value, ref none); return was; }
+        readonly HashSet<string> hush = new HashSet<string>(); bool silenced;
+        void Quieten()
+        {
+            bool want; lock (gate) { hush.RemoveWhere(delegate(string k) { return !listeners.ContainsKey(k); }); want = hush.Count > 0; if (want == silenced) return; silenced = want; }
+            ThreadPool.QueueUserWorkItem(delegate { try { if (want) { if (Speakers(true) == true) lock (gate) silenced = false; } else Speakers(false); } catch (Exception e) { Log.Write("Speakers: " + e.Message); } });      // muted already? then leave it that way later
+        }
+        public void Gone(Peer p) { try { GoneFrom(p); } finally { Quieten(); } }
+        void GoneFrom(Peer p) { lock (gate) { listeners.Remove(p.Id); Player x; if (players.TryGetValue(p.Id, out x)) { x.Stop(); players.Remove(p.Id); } } }
 
         // Another PC wants to hear this one, or has heard enough.
-        public void Asked(Peer p, bool on)
+        public void Asked(Peer p, bool on, bool quiet)
         {
-            if (!on) { lock (gate) listeners.Remove(p.Id); return; }
+            if (!on) { lock (gate) listeners.Remove(p.Id); Quieten(); return; }
             if (!eng.Trust.Can(p, May.Hear)) { eng.Tell1(p, eng.Cfg.Name + " doesn't share its sound with this PC", "Change that on " + eng.Cfg.Name + "'s PCs page."); return; }
             // Two PCs playing each other would howl. The newest choice wins.
             Friend f = eng.Trust.Of(p.Id); if (f != null && f.Hear) { Hear(p.Id, false); eng.Hud("Sound now plays on " + p.Name, "This PC stopped playing its sound, so they don't echo.", false); }
-            lock (gate) { listeners[p.Id] = p; if (recording) return; recording = true; } Thread t = new Thread(Record); t.IsBackground = true; t.Name = "sound"; t.Priority = ThreadPriority.AboveNormal; t.Start();
+            lock (gate) { listeners[p.Id] = p; if (quiet) hush.Add(p.Id); else hush.Remove(p.Id); } Quieten(); lock (gate) { if (recording) return; recording = true; } Thread t = new Thread(Record); t.IsBackground = true; t.Name = "sound"; t.Priority = ThreadPriority.AboveNormal; t.Start();
         }
 
         // ---- recording what this PC plays
@@ -135,7 +153,7 @@ namespace DeskFlip
         public void Heard(Peer p, BinaryReader r)
         {
             r.ReadInt32(); bool small = r.ReadBoolean(); int n = r.ReadInt32(); if (n < 1 || n > 20000) return; byte[] b = r.ReadBytes(n); short[] s; if (small) s = Expand(b); else { s = new short[b.Length / 2]; Buffer.BlockCopy(b, 0, s, 0, s.Length * 2); }
-            Friend f = eng.Trust.Of(p.Id); if (f == null || !f.Hear) return; Player x; lock (gate) if (!players.TryGetValue(p.Id, out x)) players[p.Id] = x = new Player(p.Name); x.Add(s);
+            Friend f = eng.Trust.Of(p.Id); if (f == null || !f.Hear) return; Player x; lock (gate) if (!players.TryGetValue(p.Id, out x)) players[p.Id] = x = new Player(p.Name); if (f.Vol < 100) for (int i = 0; i < s.Length; i++) s[i] = (short)(s[i] * f.Vol * f.Vol / 10000); x.Add(s);
         }
 
         public class Player

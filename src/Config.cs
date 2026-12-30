@@ -77,6 +77,11 @@ namespace DeskFlip
         public int Port = 47800;
         public List<string> Peers = new List<string>();
         public List<Wire> Wires = new List<Wire>();
+        public List<Rule> Rules = new List<Rule>(); public List<Spot> Spots = new List<Spot>();      // copied and swapped, never changed in place
+        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, History = true, NewPCs = true;
+        public System.Drawing.Rectangle[] Place = new System.Drawing.Rectangle[0];      // where each shared monitor sits on the desk, as Windows last saw them all
+        // Settings an administrator has fixed, from the registry. They win over the file and can't be changed in the app.
+        public readonly HashSet<string> Fixed = new HashSet<string>();
         public SortedDictionary<int, string> Scenes = new SortedDictionary<int, string>();
         public Dictionary<string, List<Wire>> KnownPeers = new Dictionary<string, List<Wire>>(StringComparer.OrdinalIgnoreCase);
 
@@ -126,12 +131,18 @@ namespace DeskFlip
         }
         static Config Parse(string file, DataProtectionScope scope)
         {
-            Config c = new Config();
-            foreach (string raw in File.ReadAllLines(file))
-            {
-                string line = raw.Trim();
-                int eq = line.IndexOf('=');
-                if (line == "" || line[0] == ';' || line[0] == '#' || eq < 1) continue;
+            Config c = new Config(); foreach (string raw in File.ReadAllLines(file)) c.Line(raw, scope); c.Policy(); return c;
+        }
+        static readonly string[] fixable = { "share_input", "share_clipboard", "share_files", "share_windows", "use_tailscale", "auto_update", "phone", "history", "new_pcs", "max_file_mb", "keep_awake", "cross_edges", "dock" };
+        const string PolicyKey = "SOFTWARE\\Policies\\DeskFlip";
+        public void Policy()
+        {
+            try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64).OpenSubKey(PolicyKey)) { Fixed.Clear(); if (k == null) return; foreach (string n in fixable) { object v = k.GetValue(n); if (v == null) continue; Line(n + " = " + v, DataProtectionScope.CurrentUser); Fixed.Add(n); } } } catch (Exception e) { Log.Write("Policy: " + e.Message); }
+        }
+        void Line(string raw, DataProtectionScope scope)
+        {
+                Config c = this; string line = raw.Trim(); int eq = line.IndexOf('=');
+                if (line == "" || line[0] == ';' || line[0] == '#' || eq < 1) return;
                 string k = line.Substring(0, eq).Trim(), v = line.Substring(eq + 1).Trim();
                 string kl = k.ToLowerInvariant();
                 int n;
@@ -139,8 +150,15 @@ namespace DeskFlip
                 else if (kl == "pairing") c.PairingCode = Unprotect(v, scope);
                 else if (kl == "identity") c.IdentityKey = Unprotect(v, scope);
                 else if (kl == "trust_until") long.TryParse(v, out c.TrustUntil);
-                else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
+                else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (x.Length > 3 && x[3].Trim() != "") f.When = x[3].Trim()[0]; if (x.Length > 4) long.TryParse(x[4], out f.Until); if (x.Length > 5 && int.TryParse(x[5], out n)) f.Vol = Math.Max(0, Math.Min(100, n)); f.Mute = x.Length > 6 && x[6].Trim() == "mute"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
                 else if (kl.StartsWith("block.")) { if (kl.Length == 70) c.Blocked[kl.Substring(6)] = CleanName(v); }
+                else if (kl == "phone") c.PhoneOn = Yes(v);
+                else if (kl == "history") c.History = Yes(v);
+                else if (kl == "new_pcs") c.NewPCs = Yes(v);
+                else if (kl.StartsWith("phone.")) { if (kl.Length == 70) c.Phones[kl.Substring(6)] = v; }
+                else if (kl.StartsWith("auto.")) { Rule q = Rule.Parse(v); if (q != null) c.Rules.Add(q); }
+                else if (kl.StartsWith("open.")) { Spot q = Spot.Parse(v); if (q != null) c.Spots.Add(q); }
+                else if (kl == "desk") { List<System.Drawing.Rectangle> d = new List<System.Drawing.Rectangle>(); foreach (string q in v.Split('|')) { string[] m = q.Trim().Split(' '); int m0, m1, m2, m3; if (m.Length == 4 && int.TryParse(m[0], out m0) && int.TryParse(m[1], out m1) && int.TryParse(m[2], out m2) && int.TryParse(m[3], out m3)) d.Add(new System.Drawing.Rectangle(m0, m1, m2, m3)); } c.Place = d.ToArray(); }
                 else if (kl == "keyboard_here") c.KeyboardHere = Yes(v);
                 else if (kl == "share_input") c.ShareInput = Yes(v);
                 else if (kl == "share_clipboard") c.ShareClipboard = Yes(v);
@@ -161,12 +179,10 @@ namespace DeskFlip
                 else if (kl == "inputs") c.Wires = Wire.Parse(v);
                 else if (kl.StartsWith("scene.")) { if (int.TryParse(kl.Substring(6), out n) && n >= 1 && n <= 9 && v != "") c.Scenes[n] = v; }
                 else if (kl.StartsWith("peer.")) c.KnownPeers[k.Substring(5)] = Wire.Parse(v);
-            }
-            return c;
         }
 
         readonly object saveLock = new object();
-        public void Save() { if (ReadOnly) return; lock (saveLock) { string s = Write(DataProtectionScope.CurrentUser); Directory.CreateDirectory(Dir); Store(s); } Action<Config> a = Saved; if (a != null) a(this); }
+        public void Save() { if (ReadOnly) return; if (Fixed.Count > 0) Policy(); lock (saveLock) { string s = Write(DataProtectionScope.CurrentUser); Directory.CreateDirectory(Dir); Store(s); } Action<Config> a = Saved; if (a != null) a(this); }
         public string Write(DataProtectionScope scope)
         {
             if (IdentityKey == "") IdentityKey = Identity.Create(2048);
@@ -212,12 +228,22 @@ namespace DeskFlip
             b.AppendLine("peers = " + string.Join(", ", Peers.ToArray()));
             b.AppendLine("port = " + Port);
             b.AppendLine();
+            b.AppendLine("; Things that happen by themselves: a time or a program, then a command. See docs/commands.md.");
+            for (int i = 0; i < Rules.Count; i++) b.AppendLine("auto." + (i + 1) + " = " + Rules[i]);
+            b.AppendLine("; Programs whose windows always open on one PC and screen.");
+            for (int i = 0; i < Spots.Count; i++) b.AppendLine("open." + (i + 1) + " = " + Spots[i]);
+            b.AppendLine("; The page for your phone, and what you've copied lately (kept in memory only).");
+            b.AppendLine("phone = " + YN(PhoneOn)); b.AppendLine("history = " + YN(History));
+            if (!NewPCs) b.AppendLine("new_pcs = no");
+            lock (Phones) foreach (KeyValuePair<string, string> f in Phones) b.AppendLine("phone." + f.Key + " = " + f.Value);
+            if (Place.Length > 0) b.AppendLine("desk = " + string.Join(" | ", Array.ConvertAll<System.Drawing.Rectangle, string>(Place, delegate(System.Drawing.Rectangle q) { return q.X + " " + q.Y + " " + q.Width + " " + q.Height; })));
+            b.AppendLine();
             b.AppendLine("; Written by DeskFlip. The pairing code is encrypted for this Windows user.");
             b.AppendLine("pairing = " + Protect(PairingCode, scope));
             b.AppendLine("identity = " + Protect(IdentityKey, scope));
             if (TrustUntil > DateTime.UtcNow.Ticks) b.AppendLine("trust_until = " + TrustUntil);
             b.AppendLine("; PCs that may connect, by the key each one proves it has. Change these in the app.");
-            foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Friends)) b.AppendLine("allow." + f.Key + " = " + f.Value.Name + " | " + f.Value.Deny + " | " + (f.Value.Hear ? "hear" : ""));
+            foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Friends)) b.AppendLine("allow." + f.Key + " = " + f.Value.Name + " | " + f.Value.Deny + " | " + (f.Value.Hear ? "hear" : "") + " | " + f.Value.When + " | " + f.Value.Until + " | " + f.Value.Vol + " | " + (f.Value.Mute ? "mute" : ""));
             foreach (KeyValuePair<string, string> f in new Dictionary<string, string>(Blocked)) b.AppendLine("block." + f.Key + " = " + f.Value);
             foreach (KeyValuePair<string, List<Wire>> p in KnownPeers) b.AppendLine("peer." + p.Key + " = " + Wire.Join(p.Value));
             lock (Macs) foreach (KeyValuePair<string, string> m in Macs) b.AppendLine("mac." + m.Key + " = " + m.Value);

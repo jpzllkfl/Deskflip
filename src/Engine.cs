@@ -8,99 +8,6 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    class Slot
-    {
-        public string Serial = "";
-        public int Code;            // 0 = leave this monitor alone
-        public string Owner = "";
-    }
-
-    // Immutable snapshot, so the input hook can read it without locks.
-    class Layout
-    {
-        public Rectangle[] Rects = new Rectangle[0];
-        public int[] SlotOf = new int[0];           // -1 = not one of the shared monitors
-        public string[] Owners = new string[0];
-        public string Me = "";
-
-        public bool Mine(int slot) { return slot < 0 || slot >= Owners.Length || Same(Owners[slot], Me); }
-        public static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
-        public bool AnyForeign { get { foreach (string o in Owners) if (!Same(o, Me)) return true; return false; } }
-        public bool OwnAny { get { foreach (string o in Owners) if (Same(o, Me)) return true; return false; } }
-
-        // Shared monitor under a point, or -1.
-        public int SlotAt(int x, int y) { int i = IndexAt(x, y); return i < 0 ? -1 : SlotOf[i]; }
-        public int FirstForeign() { for (int s = 0; s < Owners.Length; s++) if (!Same(Owners[s], Me)) return s; return -1; }
-        public bool Shows(string pc) { foreach (string o in Owners) if (Same(o, pc)) return true; return false; }
-        public bool SameAs(Layout o)
-        {
-            if (o.Rects.Length != Rects.Length) return false;
-            for (int i = 0; i < Rects.Length; i++) if (Rects[i] != o.Rects[i] || SlotOf[i] != o.SlotOf[i]) return false;
-            return true;
-        }
-        public int IndexAt(int x, int y) { for (int i = 0; i < Rects.Length; i++) if (Rects[i].Contains(x, y)) return i; return -1; }
-        public int RectOfSlot(int s) { for (int i = 0; i < SlotOf.Length; i++) if (SlotOf[i] == s) return i; return -1; }
-
-        // The pointer is going from (fx,fy) to (x,y). True if that lands on a monitor showing another PC.
-        public bool Crosses(int fx, int fy, int x, int y, out int slot, out double rx, out double ry)
-        {
-            slot = -1; rx = ry = 0;
-            int from = IndexAt(fx, fy);
-            if (from < 0 || !Mine(SlotOf[from])) return false;   // already lost; only an owned screen can be left
-            int to = IndexAt(x, y);
-            if (to >= 0)
-            {
-                if (Mine(SlotOf[to])) return false;
-                Rectangle r = Rects[to];
-                slot = SlotOf[to]; rx = (x - r.Left) / (double)r.Width; ry = (y - r.Top) / (double)r.Height;
-                return true;
-            }
-            // Windows may have dropped the hidden monitor, so its neighbour's edge counts too.
-            if (SlotOf[from] < 0) return false;
-            Rectangle f = Rects[from];
-            int s = x < f.Left ? SlotOf[from] - 1 : x >= f.Right ? SlotOf[from] + 1 : -1;
-            if (s < 0 || s >= Owners.Length || Mine(s) || RectOfSlot(s) >= 0) return false;
-            slot = s; rx = x < f.Left ? 0.998 : 0.002;
-            ry = Math.Max(0.0, Math.Min(0.999, (y - f.Top) / (double)f.Height));
-            return true;
-        }
-
-        public bool HomePoint(int slot, double rx, double ry, out Point p)
-        {
-            p = Point.Empty;
-            int i = RectOfSlot(slot);
-            if (i < 0) return false;
-            Rectangle r = Rects[i];
-            p = new Point(r.Left + Math.Max(2, Math.Min(r.Width - 3, (int)(rx * r.Width))), r.Top + Math.Max(2, Math.Min(r.Height - 3, (int)(ry * r.Height))));
-            return true;
-        }
-
-        public bool IsVisible(int x, int y) { int i = IndexAt(x, y); return i >= 0 && Mine(SlotOf[i]); }
-        public Rectangle[] MyRects()
-        {
-            List<Rectangle> l = new List<Rectangle>();
-            for (int i = 0; i < Rects.Length; i++) if (Mine(SlotOf[i])) l.Add(Rects[i]);
-            return l.ToArray();
-        }
-
-        public static int[] MatchSlots(List<Mon> mons, List<Slot> slots)
-        {
-            int[] r = new int[mons.Count];
-            bool any = false;
-            for (int i = 0; i < r.Length; i++)
-            {
-                r[i] = -1;
-                if (mons[i].Serial == "") continue;
-                int hits = 0, at = -1;
-                for (int s = 0; s < slots.Count; s++) if (slots[s].Serial == mons[i].Serial) { hits++; at = s; }
-                if (hits == 1) { r[i] = at; any = true; }
-            }
-            // Serials unusable on this cable: trust left-to-right order if the count agrees.
-            if (!any && mons.Count == slots.Count) for (int i = 0; i < r.Length; i++) r[i] = i;
-            return r;
-        }
-    }
-
     partial class Engine
     {
         public readonly Config Cfg;
@@ -163,6 +70,7 @@ namespace DeskFlip
             Net.Start();
             if (Windows != null) Windows.Start();
             if (Hands != null) Hands.Start();
+            if (!Gate) { StartAuto(); if (Clip != null) StartCommands(); }
             Thread pw = new Thread(PowerLoop); pw.IsBackground = true; pw.Name = "power"; pw.Start();
         }
 
@@ -205,7 +113,13 @@ namespace DeskFlip
             l.SlotOf = Layout.MatchSlots(mons, slots);
             l.Owners = new string[slots.Count];
             for (int i = 0; i < slots.Count; i++) l.Owners[i] = slots[i].Owner;
-            return l;
+            // Remember how the monitors stand on the desk, for when Windows hides the ones showing another PC.
+            if (slots.Count > 1)
+            {
+                Rectangle[] at = new Rectangle[slots.Count]; bool all = true; for (int i = 0; i < at.Length; i++) { int q = l.RectOfSlot(i); if (q < 0) all = false; else at[i] = l.Rects[q]; }
+                if (all) { bool same = Cfg.Place.Length == at.Length; for (int i = 0; same && i < at.Length; i++) same = at[i] == Cfg.Place[i]; if (!same) { Cfg.Place = at; Cfg.Save(); } }
+            }
+            l.Place = Cfg.Place; return l;
         }
         public void RefreshLayout() { layout = ReadLayout(); }
 
@@ -320,10 +234,10 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17; public Action ShowHistory, ShowFind;
         public void Do(int code)
         {
-            if (code < Picker) { RunSceneAsync(code); return; }
+            if (code < Picker) { RunSceneAsync(code); return; } if (code > Shot) return;
             Post(delegate
             {
                 if (!Cfg.KeyboardHere) { foreach (Peer p in Near()) if (p.KeyboardHere) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); return; } }
@@ -337,7 +251,7 @@ namespace DeskFlip
         void DoHere(int code)
         {
             if (code == Picker && ShowPicker != null) ShowPicker();
-            if (code == CtrlAltDel) CtrlAltDelHere();
+            if (code == CtrlAltDel) CtrlAltDelHere(); if (code == History_ && ShowHistory != null) ShowHistory(); if (code == FindFiles && ShowFind != null) ShowFind(); if (code == Shot) ShotHere();
             if (code == SendWindow && SendWindowHere != null) SendWindowHere();
         }
         public Action SendWindowHere;
@@ -491,6 +405,7 @@ namespace DeskFlip
             Packet p = new Packet(Msg.Scene);
             p.W.Write(v); p.W.Write(label); p.W.Write(f); p.W.Write(next.Count);
             foreach (Slot s in next) { p.W.Write(s.Serial); p.W.Write(s.Code); p.W.Write(s.Owner); }
+            WritePlace(p.W);
             byte[] copy = p.Bytes();
             foreach (Peer q in Near()) q.Send(p);
             BinaryReader r = new BinaryReader(new MemoryStream(copy)); r.ReadByte();
@@ -505,6 +420,7 @@ namespace DeskFlip
             foreach (Peer q in Near()) q.Send(p);     // whoever is on screen shows it
         }
 
+        void WritePlace(BinaryWriter w) { Rectangle[] p = Cfg.Place.Length == slots.Count ? Cfg.Place : new Rectangle[0]; w.Write(p.Length); foreach (Rectangle q in p) { w.Write(q.X); w.Write(q.Y); w.Write(q.Width); w.Write(q.Height); } }
         void OnScene(BinaryReader r)
         {
             long v = r.ReadInt64();
@@ -519,6 +435,8 @@ namespace DeskFlip
                 if (s.Code < 0 || s.Code > 255) return;
                 next.Add(s);
             }
+            // How the monitors stand, for a PC that has never seen them all at once.
+            if (r.BaseStream.Position < r.BaseStream.Length) { int m = r.ReadInt32(); if (m == n) { Rectangle[] at = new Rectangle[n]; for (int i = 0; i < n; i++) at[i] = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()); if (Cfg.Place.Length != n) { Cfg.Place = at; Cfg.Save(); } } }
             version = v; slots = next;
             RefreshLayout();
             if (PeersChanged != null) PeersChanged();
@@ -711,7 +629,7 @@ namespace DeskFlip
 
         void OnJoined(Peer p)
         {
-            SendMine(p); if (Sound != null) Sound.Joined(p); { bool z; asleep.TryRemove(p.Name, out z); }
+            Journal.Write(p.Name + " connected" + (p.Tail ? " over Tailscale" : " on this network") + " from " + p.Host); SendMine(p); if (Sound != null) Sound.Joined(p); { bool z; asleep.TryRemove(p.Name, out z); }
             if (p.Macs != "" && IsNear(p)) { bool same; lock (Cfg.Macs) { string m; same = Cfg.Macs.TryGetValue(p.Name, out m) && m == p.Macs; Cfg.Macs[p.Name] = p.Macs; } if (!same) Cfg.Save(); }
             if (!IsNear(p)) { Hud(p.Name + " is connected", "Its windows and apps are in Desk view.", false); if (PeersChanged != null) PeersChanged(); return; }
             p.WasNear = true;
@@ -770,6 +688,7 @@ namespace DeskFlip
             version = Math.Max(Math.Max(version, p.Version) + 1, DateTime.UtcNow.Ticks);
             k.W.Write(version); k.W.Write("Connected to " + Cfg.Name); k.W.Write(focus); k.W.Write(slots.Count);
             foreach (Slot s in slots) { k.W.Write(s.Serial); k.W.Write(0); k.W.Write(s.Owner); }
+            WritePlace(k.W);
             p.Send(k);
         }
 
@@ -798,7 +717,7 @@ namespace DeskFlip
 
         void OnLeft(Peer p)
         {
-            if (Portals != null) Portals.PeerGone(p);
+            Journal.Write(p.Name + " left"); if (Portals != null) Portals.PeerGone(p);
             if (Desk != null) Desk.PeerGone(p);
             if (Clip != null) { Clip.Forget(p.Name); Clip.Dropped(p); } if (Sound != null) Sound.Gone(p);
             if ((p.State & PcState.Asleep) != 0) asleep[p.Name] = true;
@@ -823,7 +742,11 @@ namespace DeskFlip
                 case Msg.Revoke: { string k = r.ReadString(), n = Config.CleanName(r.ReadString()); if (k != p.Id && k != Trust.Id && Trust.Of(k) != null) { Trust.Remove(k, n); foreach (Peer q in Net.All()) if (q.Id == k) q.Close(); } return; }
                 case Msg.NewCode: { string c = Config.NormalizeCode(r.ReadString()); if (c.Length == 20) { Cfg.PairingCode = c; Cfg.Save(); Net.Rekey(); Log.Write(p.Name + " passed on a new pairing code"); } return; }
                 case Msg.StopFiles: if (Clip != null) Clip.Stop(r.ReadInt32()); return;
-                case Msg.Hear: { bool on = r.ReadBoolean(); if (Sound != null) Sound.Asked(p, on); return; }
+                case Msg.Hear: { bool on = r.ReadBoolean(), hush = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean(); if (Sound != null) Sound.Asked(p, on, hush); return; }
+                case Msg.Power: { string w = r.ReadString(); Journal.Write(p.Name + " asked for: " + w); PowerHere(w, p.Name); return; }
+                case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
+                case Msg.Find: OnFind(p, r.ReadString()); return;
+                case Msg.Fetch: OnFetch(p, r.ReadString()); return;
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
                     if (!p.KeyboardHere || !Cfg.ShareInput || Cfg.KeyboardHere) return;
                     controller = p; if (t == Msg.Button || t == Msg.Key) Knock(t == Msg.Button);
@@ -894,9 +817,9 @@ namespace DeskFlip
         {
             switch (t)
             {
-                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: return May.Control;
+                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: return May.Control;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: case Msg.DeskAsk: case Msg.AppsAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore: case Msg.WinSize: case Msg.WinAsk: return May.Windows;
-                case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: return May.Files;
+                case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: case Msg.Find: case Msg.Fetch: return May.Files;
                 case Msg.Hear: return May.Hear;
             }
             return '\0';
@@ -905,18 +828,18 @@ namespace DeskFlip
         {
             char need = Needs(t); if (need != '\0' && t != Msg.Hear && !Trust.Can(p, need)) return false;
             // Who's in, who's out and the code: only for PCs with nothing held back, or a limited one could invite an unlimited friend.
-            if (t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode) { Friend f = Trust.Of(p.Id); if (f == null || f.Deny != "") return false; }
+            if (t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode) { Friend f = Trust.Of(p.Id); if (f == null || !f.Whole) return false; }
             // Without control it can look, not touch.
             if ((t == Msg.WinKey || t == Msg.WinButton || t == Msg.WinWheel || t == Msg.WinMouse || t == Msg.CloseWin || t == Msg.Launch) && !Trust.Can(p, May.Control)) return false;
             if (!IsNear(p) && (need == May.Control || t == Msg.WinButton || t == Msg.WinKey || t == Msg.WinMouse)) lock (touched) touched[p.Id] = Environment.TickCount;
             if (!Gate) return true;
             // Nobody has signed in. Type, click and look, but nothing that could start a program as the system account.
             if (t == Msg.PutWin) { long at = r.BaseStream.Position, h = r.ReadInt64(); r.BaseStream.Position = at; return h < 0 && h >= -16; }
-            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || need == May.Files || need == May.Hear);
+            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || need == May.Files || need == May.Hear);
         }
         readonly Dictionary<string, int> touched = new Dictionary<string, int>(); readonly HashSet<string> shown = new HashSet<string>();
 
-        public void Allow(Peer p) { Trust.Allow(p); foreach (Peer q in Net.All()) { Packet k = new Packet(Msg.Vouch); k.W.Write(p.Id); k.W.Write(p.Name); q.Send(k); } }
+        public void Allow(Peer p) { Trust.Allow(p); Friend f0 = Trust.Of(p.Id); if (f0 == null || !f0.Whole) return; foreach (Peer q in Net.All()) { Packet k = new Packet(Msg.Vouch); k.W.Write(p.Id); k.W.Write(p.Name); q.Send(k); } }
         // Out here, and on every PC that's connected.
         public void RemovePc(string key, string name) { foreach (Peer q in Net.All()) { if (q.Id == key) continue; Packet k = new Packet(Msg.Revoke); k.W.Write(key); k.W.Write(name); q.Send(k); } Trust.Remove(key, name); foreach (Peer q in Net.All()) if (q.Id == key) q.Close(); Cfg.KnownPeers.Remove(name); lock (Cfg.Macs) Cfg.Macs.Remove(name); Cfg.Save(); }
         public void ChangeCode() { string c = Config.NormalizeCode(Config.NewPairingCode()); foreach (Peer q in Net.All()) { Packet k = new Packet(Msg.NewCode); k.W.Write(c); q.Send(k); } Cfg.PairingCode = c; Cfg.Save(); Net.Rekey(); Log.Write("New pairing code"); }
@@ -957,6 +880,7 @@ namespace DeskFlip
 
         void OnBulk(Peer p, Msg t, BinaryReader r)
         {
+            if (t == Msg.FoundFiles) { OnFound(p, r); return; }
             if (Gate) return;
             if (t == Msg.Sound) { if (Sound != null) Sound.Heard(p, r); return; }
             if (t >= Msg.WinOpen && t <= Msg.WinClose) { if (Portals != null && Cfg.ShareWindows) Portals.OnBulk(p, t, r); }

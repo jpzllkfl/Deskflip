@@ -1,0 +1,10 @@
+#!/bin/sh
+# Builds DeskFlip for Linux from the shared sources. Needs mono-mcs (Debian, Ubuntu) or mono-devel (Fedora).
+set -e
+cd "$(dirname "$0")/.."
+mkdir -p out
+V=$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs)
+sed "s/\"VERSION\"/\"$V\"/" linux/DeskFlip.cs > out/Linux.cs
+mcs -d:LINUX -langversion:5 -out:out/deskflip.exe -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Security.dll out/Linux.cs src/Layout.cs src/Rules.cs src/Config.cs src/Link.cs src/Trust.cs src/Tail.cs src/Monitors.cs
+rm out/Linux.cs
+echo "Built out/deskflip.exe, version $V"

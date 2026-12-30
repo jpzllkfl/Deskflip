@@ -86,7 +86,7 @@ namespace DeskFlip
             if (eng.IsFar(pc)) { string on = eng.Portals.ScreenOn(slot); if (on != null && Theme.Same(on, pc)) return "Showing here"; Peer p = eng.Net.Find(pc); return p != null && p.Tail ? "Over Tailscale" : "On your network"; }
             string[] o = eng.CurrentLayout.Owners; List<string> l = new List<string>(); if (slot >= 0 && slot < o.Length && Theme.Same(o[slot], pc) && eng.Portals.ScreenOn(slot) == null) return "On this screen";
             for (int i = 0; i < o.Length; i++) if (Theme.Same(o[i], pc)) l.Add(o.Length == 2 ? (i == 0 ? "left" : "right") : (i + 1).ToString());
-            return l.Count == 0 ? "Ready" : o.Length == 2 ? "On the " + l[0] + " screen" : "On screen " + string.Join(", ", l.ToArray());
+            return l.Count == 0 ? "Ready" : o.Length == 2 ? l.Count == 2 ? "On both screens" : "On the " + (eng.Stacked ? l[0] == "left" ? "top" : "bottom" : l[0]) + " screen" : "On screen " + string.Join(", ", l.ToArray());
         }
 
         protected override void Paint_()

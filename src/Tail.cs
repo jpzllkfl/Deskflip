@@ -66,6 +66,7 @@ namespace DeskFlip
         static string Exe()
         {
             string e = Environment.GetEnvironmentVariable("DESKFLIP_TAILSCALE"); if (!string.IsNullOrEmpty(e)) return e;
+            if (File.Exists("/usr/bin/tailscale")) return "/usr/bin/tailscale";
             foreach (string d in new string[] { Environment.GetEnvironmentVariable("ProgramFiles"), Environment.GetEnvironmentVariable("ProgramFiles(x86)") })
                 if (!string.IsNullOrEmpty(d) && File.Exists(Path.Combine(d, "Tailscale\\tailscale.exe"))) return Path.Combine(d, "Tailscale\\tailscale.exe");
             return null;

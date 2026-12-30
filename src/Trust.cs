@@ -7,14 +7,23 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
+#if !LINUX
 using System.Windows.Forms;
+#endif
 
 namespace DeskFlip
 {
     // What a PC may do to this one. Everything, unless it has been taken away.
     static class May { public const char Control = 'c', Windows = 'w', ReadClip = 'o', WriteClip = 'i', Files = 'f', Hear = 'a'; }
 
-    class Friend { public string Name = "", Deny = ""; public bool Hear; }
+    class Friend
+    {
+        public string Name = "", Deny = ""; public bool Hear, Mute; public int Vol = 100;
+        // When it may connect: a always, w weekdays 8 to 6, e evenings and weekends, n this network only, k ask every time.
+        public char When = 'a'; public long Until;      // for a visitor: UTC ticks, 0 for good
+        public bool Open(DateTime now, bool tail) { bool end = now.DayOfWeek == DayOfWeek.Saturday || now.DayOfWeek == DayOfWeek.Sunday, work = !end && now.Hour >= 8 && now.Hour < 18; return (Until == 0 || now.ToUniversalTime().Ticks < Until) && (When == 'w' ? work : When == 'e' ? !work : When != 'n' || !tail); }
+        public bool Whole { get { return Deny == "" && When == 'a' && Until == 0; } }
+    }
 
     static class Identity
     {
@@ -66,9 +75,10 @@ namespace DeskFlip
                 else if (paused.Contains(p.Id)) { }
                 else
                 {
-                    Friend f; if (cfg.Friends.TryGetValue(p.Id, out f)) { if (f.Name != p.Name) { f.Name = p.Name; cfg.Save(); } p.Allowed = true; }
+                    Friend f; if (cfg.Friends.TryGetValue(p.Id, out f)) { if (f.Name != p.Name) { f.Name = p.Name; cfg.Save(); } if (!f.Open(DateTime.Now, p.Tail)) Log.Write(p.Name + " is outside its hours"); else if (f.When == 'k') ask = asked.Add(p.Id); else p.Allowed = true; }
                     // Updated from a version that didn't ask: the PCs already in use carry on without a visit to each.
                     else if (DateTime.UtcNow.Ticks < cfg.TrustUntil) { Add(p); note = true; }
+                    else if (!cfg.NewPCs) { Log.Write(p.Name + " was turned away: new PCs aren't allowed here"); waiting.Remove(k); return false; }
                     else ask = asked.Add(p.Id);
                 }
             }
@@ -80,6 +90,26 @@ namespace DeskFlip
         void Add(Peer p) { Friend f = new Friend(); f.Name = p.Name; cfg.Friends[p.Id] = f; p.Allowed = true; }
 
         public List<Peer> Waiting() { lock (gate) { List<Peer> l = new List<Peer>(); foreach (Peer p in waiting.Values) if (!p.Closed && !p.Allowed) l.Add(p); return l; } }
+        public bool Late(Peer p) { Friend f = Of(p.Id); return f != null && !f.Open(DateTime.Now, p.Tail); }
+        // Every few seconds: let in those whose time has come, and see out those whose time is up.
+        public void Hours(DateTime now)
+        {
+            List<string> over = new List<string>(); bool change = false;
+            lock (gate)
+            {
+                foreach (KeyValuePair<string, Friend> f in cfg.Friends) if (f.Value.Until != 0 && now.ToUniversalTime().Ticks >= f.Value.Until) over.Add(f.Key);
+                foreach (string k in over) { Log.Write("Time's up for " + cfg.Friends[k].Name); cfg.Friends.Remove(k); }
+                foreach (Peer p in waiting.Values)
+                {
+                    if (p.Closed || p.Id == "") continue; Friend f; bool known = cfg.Friends.TryGetValue(p.Id, out f), open = known && f.Open(now, p.Tail);
+                    if (p.Allowed && !open) { if (known) Log.Write(p.Name + "'s hours are over"); p.Close(); change = true; } else if (!p.Allowed && open && f.When != 'k' && !paused.Contains(p.Id)) { p.Allowed = true; change = true; }
+                }
+            }
+            if (over.Count > 0) cfg.Save(); if (change || over.Count > 0) Tell();
+        }
+        public void SetWhen(string key, char w) { lock (gate) { Friend f; if (!cfg.Friends.TryGetValue(key, out f)) return; f.When = w; } cfg.Save(); Hours(DateTime.Now); Tell(); }
+        // A visitor: in for a while, and only to look if you say so.
+        public void Visit(Peer p, int minutes, bool look) { lock (gate) { if (p.Id == "") return; paused.Remove(p.Id); Friend f = new Friend(); f.Name = p.Name; f.Until = DateTime.UtcNow.AddMinutes(minutes).Ticks; f.Deny = look ? "coifa" : ""; cfg.Friends[p.Id] = f; p.Allowed = true; } cfg.Save(); Log.Write("Allowed " + p.Name + " for " + minutes + " minutes" + (look ? ", to look" : "")); Tell(); }
         public bool Paused(string key) { lock (gate) return paused.Contains(key); }
         public string CompareWith(Peer p) { return Identity.Compare(Id, p.Id); }
 
@@ -100,11 +130,12 @@ namespace DeskFlip
         public void Resume(string key) { Peer w = null; lock (gate) { paused.Remove(key); if (waiting.TryGetValue(key, out w) && cfg.Friends.ContainsKey(key)) w.Allowed = true; } Tell(); }
     }
 
+#if !LINUX
     // Someone new is at the door.
     class AskForm : Canvas
     {
         readonly Engine eng; readonly Peer p; readonly bool twin;
-        public AskForm(Engine e, Peer who) : base(500, 372)
+        public AskForm(Engine e, Peer who) : base(500, 412)
         {
             eng = e; p = who; Text = "DeskFlip"; TopMost = true; foreach (Friend f in e.Cfg.Friends.Values) if (Theme.Same(f.Name, who.Name)) twin = true;
             System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 700; t.Tick += delegate { if (p.Closed || p.Allowed) { t.Dispose(); Close(); } }; t.Start();
@@ -116,7 +147,9 @@ namespace DeskFlip
             Wrap("It would be able to see this PC's windows and screens, use its keyboard and mouse, and share files and the clipboard. You can narrow that down afterwards on the PCs page.", R(32, 100, 436, 62), 13.5f, Theme.Text);
             Surface(R(32, 172, 436, 62)); Text_("Both PCs should show", R(50, 172, 200, 62), 13.5f, Theme.Muted); Text_(eng.Trust.CompareWith(p), R(250, 172, 200, 62), 25, Theme.Text, true, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             Text_(twin ? "You already have a PC called " + p.Name + ". This is a different one." : "Not expecting this? Choose Block.", R(32, 246, 436, 24), 13, twin ? Theme.Warn : Theme.Muted, twin);
-            Button("Allow", R(32, 304, 212, 42), delegate { eng.Allow(p); Close(); }, true); Button("Not now", R(256, 304, 104, 42), Close); Button("Block", R(368, 304, 100, 42), delegate { eng.Trust.Remove(p.Id, p.Name); Close(); });
+            bool known = eng.Trust.Of(p.Id) != null; Button("Allow", R(32, 292, 212, 42), delegate { eng.Allow(p); Close(); }, true); Button("Not now", R(256, 292, 104, 42), Close); Button("Block", R(368, 292, 100, 42), delegate { eng.Trust.Remove(p.Id, p.Name); Close(); });
+            if (!known) { Text_("Only visiting?", R(32, 350, 110, 36), 13, Theme.Muted); float x = ButtonAt("Allow for an hour", 140, 350, delegate { eng.Trust.Visit(p, 60, false); Close(); }); ButtonAt("Only let it look", x, 350, delegate { eng.Trust.Visit(p, 60, true); Close(); }); }
         }
     }
+#endif
 }

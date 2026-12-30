@@ -19,12 +19,12 @@ namespace DeskFlip { static class U {
   Point pt; T("entry point",W.HomePoint(1,0.0,0.5,out pt)&&pt.X==3842&&pt.Y==1080);
   var c=Inputs.FromCapabilities("(prot(monitor)type(LCD)model(U3223QE)cmds(01 02 03)vcp(02 04 05 10 12 14(05 08 0B) 16 18 52 60( 1B 0F 11) AA(01 02)))"); T("caps parse",c.Count==3&&c[0]==27);
   T("caps none",Inputs.FromCapabilities("junk 60(").Count==0);
-  var e=new byte[128]; e[57]=0xFF; Encoding.ASCII.GetBytes("7ABC123\n").CopyTo(e,59); e[75]=0xFC; Encoding.ASCII.GetBytes("DELL U3223QE\n").CopyTo(e,77); var m=new Mon(); DdcMonitors.ParseEdid(e,m); T("edid",m.Serial=="7ABC123"&&m.Model=="DELL U3223QE");
+  var e=new byte[128]; e[57]=0xFF; Encoding.ASCII.GetBytes("7ABC123\n").CopyTo(e,59); e[75]=0xFC; Encoding.ASCII.GetBytes("DELL U3223QE\n").CopyTo(e,77); var m=new Mon(); Edid.ParseEdid(e,m); T("edid",m.Serial=="7ABC123"&&m.Model=="DELL U3223QE");
   T("bare hotkey refused",Hotkeys.Parse("shift")==(Mods.Ctrl|Mods.Alt));
   T("wires",Wire.Join(Wire.Parse("A:15 | :17 | x"))=="A:15 | :17");
   var ml=new List<Mon>{new Mon{Serial=""},new Mon{Serial=""}}; var r=Layout.MatchSlots(ml,new List<Slot>{new Slot{Serial="A"},new Slot{Serial="B"}}); T("order fallback",r[0]==0&&r[1]==1);
   T("safe paths", ClipShare.SafeRelative("..\\x")==null && ClipShare.SafeRelative("a\\..\\b")==null && ClipShare.SafeRelative("C:\\x")==null && ClipShare.SafeRelative("\\x")==null && ClipShare.SafeRelative("a/b.txt")=="a\\b.txt" && ClipShare.SafeRelative("x:stream")==null);
-  Codec(); TailT(); Upd(); Wake(); TrustT(); Signs(); SoundT(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
+  Codec(); TailT(); Upd(); Wake(); TrustT(); Signs(); SoundT(); More(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
   static unsafe void Codec(){ var rnd=new Random(3); bool ok=true; for(int t=0;t<4000&&ok;t++){ int st=rnd.Next(1,300),h=rnd.Next(1,40),w=rnd.Next(1,st+1),x=rnd.Next(0,st-w+1); var a=new uint[st*h]; int mode=rnd.Next(4); for(int i=0;i<a.Length;i++) a[i]=0xFF000000u|(uint)(mode==0?rnd.Next(1<<24):mode==1?7:mode==2?(rnd.Next(9)==0?rnd.Next(1<<24):(i>0?(int)(a[i-1]&0xFFFFFF):0)):(i>=st&&rnd.Next(9)!=0?(int)(a[i-st]&0xFFFFFF):rnd.Next(5)));
      var b=new uint[st*h]; var buf=new byte[Pixels.Bound(w,h)]; fixed(uint* p=a) fixed(uint* q=b){ int n=Pixels.Encode(p,st,x,0,w,h,buf); Pixels.Decode(buf,0,n,q,st,x,0,w,h); for(int r=0;r<h;r++) for(int c=0;c<w;c++) if(p[r*st+x+c]!=q[r*st+x+c]) ok=false; } }
    T("codec round trip x4000",ok);
@@ -34,6 +34,17 @@ namespace DeskFlip { static class U {
   static void TailT(){
    Func<string,object> P=Json.Parse; object o=P("{\"a\":[1,2.5,-3e2,true,false,null,\"x\\u0041\\n\\\"\"],\"b\":{\"c\":\"d\"}}"); T("json",Json.List(o,"a").Count==7&&(string)Json.List(o,"a")[6]=="xA\n\"");
    int odd=0; var rn=new Random(5); string g="{\"a\":[1,{\"b\":\"c\"}],\"d\":true}"; for(int i=0;i<20000;i++){ var z=new StringBuilder(g); z[rn.Next(z.Length)]=(char)rn.Next(32,126); string q=z.ToString().Substring(0,rn.Next(1,z.Length)); try{P(q);}catch(StackOverflowException){odd++;}catch(Exception){} } T("json junk",odd==0);
+  }
+  static void More(){
+   var r=Rule.Parse("time 22:00 weekdays | brightness 30"); var fri=new DateTime(2027,1,1,22,1,0); T("time rule",r!=null&&!r.Due(fri.AddMinutes(-2))&&r.Due(fri)&&!r.Due(fri.AddMinutes(1))&&!r.Due(fri.AddDays(1))&&r.Due(fri.AddDays(3))&&Rule.Parse(r.ToString()).ToString()==r.ToString());
+   T("rule without days",Rule.Parse("time 00:05 | lock").Due(new DateTime(2027,1,2,0,5,30))&&Rule.Parse("time 0:5 | x").Due(fri)==false&&Rule.Parse("junk")==null&&Rule.Parse("app a.exe | lock").App=="a.exe");
+   var sp=Spot.Parse("teams.exe | Work | 2"); T("spot",sp!=null&&sp.Slot==1&&sp.ToString()=="teams.exe | Work | 2"&&Spot.Parse("a|b")==null&&Spot.Parse("a|b|99")==null);
+   var f=new Friend(); var mon9=new DateTime(2027,1,4,9,0,0); var sat=new DateTime(2027,1,2,9,0,0); bool a=f.Open(mon9,true)&&f.Whole; f.When='w'; a&=f.Open(mon9,false)&&!f.Open(sat,false)&&!f.Open(mon9.AddHours(9),false)&&!f.Whole; f.When='e'; a&=!f.Open(mon9,false)&&f.Open(sat,false); f.When='n'; a&=f.Open(sat,false)&&!f.Open(sat,true); f.When='a'; f.Until=mon9.ToUniversalTime().Ticks; a&=f.Open(mon9.AddMinutes(-1),true)&&!f.Open(mon9,true); T("access hours",a);
+   T("phone: only home addresses",Phone.Near(IPAddress.Parse("192.168.1.9"))&&Phone.Near(IPAddress.Parse("100.101.1.1"))&&!Phone.Near(IPAddress.Parse("8.8.8.8"))&&!Phone.Near(IPAddress.Parse("172.32.0.1"))&&Phone.HostOk("192.168.1.5:47880")&&!Phone.HostOk("evil.com:47880"));
+   T("phone: only safe commands",Engine.PhoneMay("layout 2")&&Engine.PhoneMay("LOCK all")&&!Engine.PhoneMay("off")&&!Engine.PhoneMay("restart")&&!Engine.PhoneMay("find")&&!Engine.PhoneMay(null));
+   // Stacked monitors, with the upper one hidden because it's showing another PC.
+   var l=new Layout(); l.Me="A"; l.Owners=new[]{"B","A"}; l.Rects=new[]{new Rectangle(0,0,1000,600)}; l.SlotOf=new[]{1}; l.Place=new[]{new Rectangle(100,-600,1000,600),new Rectangle(0,0,1000,600)}; int s; double x,y; bool up=l.Crosses(500,2,500,-3,out s,out x,out y); T("up to a hidden monitor",up&&s==0&&Math.Abs(x-.4)<.01&&y>.99&&!l.Crosses(2,300,-4,300,out s,out x,out y)&&!l.Crosses(50,2,50,-3,out s,out x,out y));
+   T("file words",FileIndex.Match("Quarterly budget 2027.txt",new[]{"BUDGET","27"})&&!FileIndex.Match("a.txt",new[]{"b"}));
   }
   static void TrustT(){
    string a=Identity.Create(2048),b=Identity.Create(2048),pa=Identity.Public(a),pb=Identity.Public(b); byte[] m={1,2,3}; byte[] g=Identity.Sign(a,m);

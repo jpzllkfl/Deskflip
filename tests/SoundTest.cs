@@ -26,4 +26,7 @@ namespace DeskFlip { static class SoundTest {
     Sound.Player p = null;
     bool b = Try("DeskFlip's player", delegate { p = new Sound.Player("test"); int n = 0; System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew();
       while (w.ElapsedMilliseconds < 4000) { while (n * 10 < w.ElapsedMilliseconds) { short[] s = new short[Sound.Step * 2]; for (int i = 0; i < Sound.Step; i++) s[i * 2] = s[i * 2 + 1] = Tone(n * Sound.Step + i); p.Add(s); n++; } Thread.Sleep(3); } });
-    Console.WriteLine("blocks played " + p.Played); p.Stop(); b &= Link(true) & Link(false); Console.WriteLine(a && b ? "Sound works" : "FAIL"); return a && b ? 0 : 1; } } }
+    Console.WriteLine("blocks played " + p.Played); p.Stop();
+    // "Only here": the PC goes quiet in the room, and is still heard on the other one.
+    bool? was = Sound.Speakers(true); bool muted = Sound.Speakers(null) == true; Console.WriteLine("speakers were " + (was == true ? "muted" : "on") + ", now " + (muted ? "muted" : "on")); bool q = Try("with the speakers muted", delegate { Sound.Player z = new Sound.Player("quiet"); int n = 0; System.Diagnostics.Stopwatch w = System.Diagnostics.Stopwatch.StartNew(); while (w.ElapsedMilliseconds < 4000) { while (n * 10 < w.ElapsedMilliseconds) { short[] s = new short[Sound.Step * 2]; for (int i = 0; i < Sound.Step; i++) s[i * 2] = s[i * 2 + 1] = Tone(n * Sound.Step + i); z.Add(s); n++; } Thread.Sleep(3); } z.Stop(); }); Sound.Speakers(false); b &= muted && q && Sound.Speakers(null) == false;
+    b &= Link(true) & Link(false); Console.WriteLine(a && b ? "Sound works" : "FAIL"); return a && b ? 0 : 1; } } }

@@ -5,7 +5,9 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+#if !LINUX
 using Microsoft.Win32;
+#endif
 
 namespace DeskFlip
 {
@@ -23,8 +25,11 @@ namespace DeskFlip
         int GetInput(Mon m);              // -1 when the monitor doesn't answer
         bool SetInput(Mon m, int code);
         string Capabilities(Mon m);
+        bool Get(Mon m, byte what, out int now, out int max);      // brightness is 0x10, contrast 0x12
+        bool Set(Mon m, byte what, int to);
     }
 
+#if !LINUX
     class DdcMonitors : IMonitorControl
     {
         const byte InputSelect = 0x60;
@@ -72,35 +77,9 @@ namespace DeskFlip
                 using (RegistryKey k = Registry.LocalMachine.OpenSubKey(path))
                 {
                     byte[] edid = k == null ? null : k.GetValue("EDID") as byte[];
-                    if (edid != null) { ParseEdid(edid, m); return; }
+                    if (edid != null) { Edid.ParseEdid(edid, m); return; }
                 }
             }
-        }
-
-        public static void ParseEdid(byte[] e, Mon m)
-        {
-            if (e.Length < 128) return;
-            for (int o = 54; o <= 108; o += 18)
-            {
-                if (e[o] != 0 || e[o + 1] != 0 || e[o + 2] != 0) continue;
-                StringBuilder sb = new StringBuilder();
-                for (int j = o + 5; j < o + 18 && e[j] != 0x0A && e[j] != 0; j++)
-                    if (e[j] >= 32 && e[j] < 127) sb.Append((char)e[j]);
-                if (e[o + 3] == 0xFF) m.Serial = Clean(sb.ToString());
-                if (e[o + 3] == 0xFC) m.Model = sb.ToString().Trim();
-            }
-            if (m.Serial == "")
-            {
-                uint n = BitConverter.ToUInt32(e, 12);
-                if (n != 0 && n != 0x01010101) m.Serial = "N" + n.ToString("X8");
-            }
-        }
-
-        static string Clean(string s)
-        {
-            StringBuilder sb = new StringBuilder();
-            foreach (char c in s) if (char.IsLetterOrDigit(c)) sb.Append(c);
-            return sb.ToString();
         }
 
         delegate bool PhysicalFn(IntPtr h);
@@ -144,6 +123,12 @@ namespace DeskFlip
             return WithPhysical(m, delegate(IntPtr h) { return Native.SetVCPFeature(h, InputSelect, (uint)code); });
         }
 
+        public bool Get(Mon m, byte what, out int now, out int max)
+        {
+            uint a = 0, b = 0; bool ok = WithPhysical(m, delegate(IntPtr h) { uint t; return Native.GetVCPFeatureAndVCPFeatureReply(h, what, out t, out a, out b); }); now = (int)(a & 0xFFFF); max = (int)(b & 0xFFFF); return ok;
+        }
+        public bool Set(Mon m, byte what, int to) { return WithPhysical(m, delegate(IntPtr h) { return Native.SetVCPFeature(h, what, (uint)to); }); }
+
         public string Capabilities(Mon m)
         {
             string s = "";
@@ -157,6 +142,38 @@ namespace DeskFlip
                 return true;
             });
             return s;
+        }
+    }
+
+#endif
+
+    // Who made a monitor and which one it is, from the block of data every monitor carries.
+    static class Edid
+    {
+        public static void ParseEdid(byte[] e, Mon m)
+        {
+            if (e.Length < 128) return;
+            for (int o = 54; o <= 108; o += 18)
+            {
+                if (e[o] != 0 || e[o + 1] != 0 || e[o + 2] != 0) continue;
+                StringBuilder sb = new StringBuilder();
+                for (int j = o + 5; j < o + 18 && e[j] != 0x0A && e[j] != 0; j++)
+                    if (e[j] >= 32 && e[j] < 127) sb.Append((char)e[j]);
+                if (e[o + 3] == 0xFF) m.Serial = Clean(sb.ToString());
+                if (e[o + 3] == 0xFC) m.Model = sb.ToString().Trim();
+            }
+            if (m.Serial == "")
+            {
+                uint n = BitConverter.ToUInt32(e, 12);
+                if (n != 0 && n != 0x01010101) m.Serial = "N" + n.ToString("X8");
+            }
+        }
+
+        static string Clean(string s)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (char c in s) if (char.IsLetterOrDigit(c)) sb.Append(c);
+            return sb.ToString();
         }
     }
 

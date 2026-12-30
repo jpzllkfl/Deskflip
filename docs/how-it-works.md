@@ -76,6 +76,11 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 
 | File | Holds |
 |---|---|
+| `Layout.cs`, `Rules.cs` | Which PC is on which monitor, what automation is made of. Shared with Linux |
+| `Command.cs` | One list of commands for automation, phones and scripts |
+| `Auto.cs` | Times, programs and where windows open |
+| `Picker.cs` | Clipboard history and file search |
+| `Phone.cs` | The phone page |
 | `App.cs` | Start-up, tray icon, installing |
 | `Engine.cs` | Who owns which monitor, switching, moving between PCs |
 | `Monitors.cs` | Talking to monitors |

@@ -25,6 +25,7 @@ namespace DeskFlip
             string a = args.Length > 0 ? args[0].ToLowerInvariant() : "";
             if (a == "/hand" && args.Length > 1) { try { return HandForm.Main_(args[1]); } catch { return 1; } }
             int? sec = Secure.Run(args); if (sec != null) return sec.Value;
+            if (a == "/do") return Engine.Ask(string.Join(" ", args, 1, args.Length - 1));
             if (a == "/signing") { Application.Run(new SigningForm()); return 0; }
             if (a == "/install") return Setup.Install();
             if (a == "/uninstall") return Setup.Uninstall();
@@ -117,7 +118,7 @@ namespace DeskFlip
         readonly HotWindow win;
         readonly List<HudForm> huds = new List<HudForm>();
         readonly Icon on, off; Dock dock; bool first;
-        public Updater Updates; public static Icon Mark; Pills pills;
+        public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; HistoryForm history; FindForm find;
         MainWindow main; DeskView deskView;
         public Icon AppIcon { get { return on; } }
 
@@ -159,6 +160,9 @@ namespace DeskFlip
             pills = new Pills(eng); eng.Sound = new Sound(eng); eng.ShowPill = delegate(Pill p) { UI(delegate { pills.Put(p); }); }; eng.DropPill = delegate(string k) { UI(delegate { pills.Drop(k); }); };
             eng.Trust.Ask = delegate(Peer p) { UI(delegate { new AskForm(eng, p).Show(); }); }; eng.Trust.Notice = delegate(string t, string d) { eng.Hud(t, d, false); }; eng.Trust.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); };
             Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
+            Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
+            eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
+            eng.ShowFind = delegate { UI(delegate { if (find == null) find = new FindForm(eng); find.Open(); }); };
             eng.Start();
             win.Copied = eng.Clip.OnCopied; eng.Clip.Listen();
             win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };
@@ -230,6 +234,8 @@ namespace DeskFlip
             foreach (KeyValuePair<int, string> s in eng.SceneList()) { int n = s.Key; Add(n + "   " + s.Value.Replace(" | ", " + "), delegate { eng.Do(n); }); }
             menu.Items.Add(new ToolStripSeparator());
             Add("Desk view", OpenDesk);
+            Add("Find a file", delegate { eng.ShowFind(); });
+            Add("Clipboard history", delegate { eng.ShowHistory(); });
             Add("Settings", delegate { Open(0); });
             Add("Bring all screens to " + cfg.Name, eng.BringHere);
             Add("Quit", Quit);
@@ -246,6 +252,7 @@ namespace DeskFlip
             cfg.KeyboardHere = here; cfg.Save(); Restart();
         }
         public void OpenSettings() { cfg.Save(); Process.Start("notepad.exe", "\"" + Config.FilePath + "\""); }
+        public void OpenJournal() { if (!File.Exists(Journal.FilePath)) Journal.Write("Nothing yet"); Process.Start("notepad.exe", "\"" + Journal.FilePath + "\""); }
         public void OpenLog() { Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); }
         public void Restart() { Process.Start(Application.ExecutablePath, "/restart"); Quit(); }
         public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Sound.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }

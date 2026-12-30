@@ -164,7 +164,7 @@ namespace DeskFlip
 
         // ---- handing over
 
-        void Give(Peer q, string[] files, Msg how, Action<BinaryWriter> more)
+        public void Give(Peer q, string[] files, Msg how, Action<BinaryWriter> more)
         {
             if (q == null) return;
             string token = DateTime.Now.ToString("HHmmss") + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);

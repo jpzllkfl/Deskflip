@@ -73,7 +73,7 @@ namespace DeskFlip
     // A form that draws its own controls. Coordinates are in 96-dpi units and scale with the screen.
     abstract class Canvas : Form
     {
-        class Hit { public RectangleF R; public Action Do; public string Key; }
+        class Hit { public RectangleF R; public Action Do; public string Key; public Action<float> Slide; }
         readonly List<Hit> hits = new List<Hit>();
         readonly Dictionary<string, Font> fonts = new Dictionary<string, Font>();
         string hover = "", pressed = ""; int focusAt = -1; bool showFocus;
@@ -141,6 +141,20 @@ namespace DeskFlip
         }
         protected float ButtonAt(string s, float x, float y, Action a, bool primary = false, bool enabled = true, string key = null)
         { float w = Measure(s, 13.5f, true) + 30; Button(s, R(x, y, w, 36), a, primary, enabled, key); return x + w + 8; }
+        // Drag or click anywhere along it.
+        protected void Slider(string key, RectangleF r, float v, Action<float> set)
+        {
+            int st = Click_(key, r, delegate { }, 10); hits[hits.Count - 1].Slide = set; float y = r.Y + r.Height / 2, x = r.X + 10 + (r.Width - 20) * Math.Max(0, Math.Min(1, v));
+            Box(R(r.X, y - 3, r.Width, 6), Theme.Raised, 3); Box(R(r.X, y - 3, Math.Max(6, x - r.X), 6), Theme.Text, 3); float z = 18 + 3 * To("z" + key, st > 0 ? 1 : 0); Box(R(x - z / 2, y - z / 2, z, z), Theme.Text, z / 2, Theme.Side, 2);
+        }
+        bool Slid(Point p) { Hit h = pressed == "" ? null : hits.FindLast(delegate(Hit x) { return x.Key == pressed; }); if (h == null || h.Slide == null) return false; h.Slide(Math.Max(0, Math.Min(1, (p.X - h.R.X - 10 * K) / (h.R.Width - 20 * K)))); Invalidate(); return true; }
+        // One of a list, from a menu under the button.
+        protected void Menu_(string key, RectangleF r, string shown, List<string> of, Action<int> pick)
+        {
+            int st = Click_(key, r, delegate { ContextMenuStrip m = new ContextMenuStrip(); m.Renderer = new DarkMenu(); m.ShowImageMargin = false; m.BackColor = Theme.Panel; m.MaximumSize = new Size(0, (int)(420 * K)); for (int i = 0; i < of.Count; i++) { int n = i; ToolStripMenuItem t = new ToolStripMenuItem(of[i].Replace("&", "&&")); t.Padding = new Padding(4, 4, 4, 4); t.Click += delegate { pick(n); Invalidate(); }; m.Items.Add(t); } RectangleF q = S(r); m.Show(this, new Point((int)q.X, (int)q.Bottom + 4)); }, 9);
+            Box(r, Glide("m" + key, Theme.Back, Theme.Raised, st > 0), 9, Theme.Line); Text_(shown, R(r.X + 12, r.Y, r.Width - 34, r.Height), 13.5f, Theme.Text, true); float cx = (r.Right - 18) * K, cy = (r.Y + r.Height / 2) * K, u = 4 * K; using (Pen n = new Pen(Theme.Muted, 1.4f * K)) G.DrawLines(n, new PointF[] { new PointF(cx - u, cy - u / 2), new PointF(cx, cy + u / 2), new PointF(cx + u, cy - u / 2) });
+        }
+
         // Words that act: for things that matter less than a button.
         protected float LinkAt(string s, float x, float y, Action a, string key = null)
         { float w = Measure(s, 13); int st = Click_(key ?? s, R(x - 6, y, w + 12, 30), a, 6); Text_(s, R(x, y, w + 4, 30), 13, Glide("l" + (key ?? s), Theme.Muted, Theme.Text, st > 0)); return x + w + 24; }
@@ -195,6 +209,8 @@ namespace DeskFlip
                 else if (k == "back") { line(10, 3, 5, 8); line(5, 8, 10, 13); }
                 else if (k == "go") { line(6, 3, 11, 8); line(11, 8, 6, 13); }
                 else if (k == "sound") { line(2.5f, 6, 2.5f, 10); line(2.5f, 6, 5, 6); line(5, 6, 8.5f, 3); line(8.5f, 3, 8.5f, 13); line(8.5f, 13, 5, 10); line(5, 10, 2.5f, 10); G.DrawArc(n, X + 8 * u, Y + 4.5f * u, 5 * u, 7 * u, -60, 120); }
+                else if (k == "sun") { G.DrawEllipse(n, X + 5.2f * u, Y + 5.2f * u, 5.6f * u, 5.6f * u); for (int a = 0; a < 8; a++) { double t = a * Math.PI / 4; line(8 + 4.8f * (float)Math.Cos(t), 8 + 4.8f * (float)Math.Sin(t), 8 + 6.4f * (float)Math.Cos(t), 8 + 6.4f * (float)Math.Sin(t)); } }
+                else if (k == "clock") { G.DrawEllipse(n, X + 2 * u, Y + 2 * u, 12 * u, 12 * u); line(8, 4.8f, 8, 8); line(8, 8, 10.4f, 9.4f); }
                 else if (k == "grid") { box(2, 2, 5, 5, 1); box(9, 2, 5, 5, 1); box(2, 9, 5, 5, 1); box(9, 9, 5, 5, 1); }
             }
         }
@@ -222,11 +238,11 @@ namespace DeskFlip
         string At(Point p) { for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].R.Contains(p)) return hits[i].Key; return ""; }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            base.OnMouseMove(e); string h = At(e.Location);
+            base.OnMouseMove(e); if (e.Button == MouseButtons.Left && Slid(e.Location)) return; string h = At(e.Location);
             if (h != hover) { hover = h; Cursor = h == "" ? Cursors.Default : Cursors.Hand; Invalidate(); }
         }
         protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (hover != "") { hover = ""; Invalidate(); } }
-        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = At(e.Location); showFocus = false; Invalidate(); } }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { pressed = At(e.Location); showFocus = false; Slid(e.Location); Invalidate(); } }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e); string p = pressed; pressed = "";
@@ -249,7 +265,7 @@ namespace DeskFlip
         const float Nav = 204, L = Nav + 36;      // the sidebar, and where the page starts
         readonly Engine eng; readonly Config cfg; readonly Tray tray;
         int tab; string[] want; bool showCode; string note = "";
-        static readonly string[] tabs = { "Screens", "PCs", "Settings", "Monitors", "Shortcuts" }, glyphs = { "screens", "pc", "settings", "plug", "keys" }; static readonly int[] order = { 0, 1, 2, 4, 3 };
+        static readonly string[] tabs = { "Screens", "PCs", "Settings", "Monitors", "Shortcuts", "Controls", "Automation" }, glyphs = { "screens", "pc", "settings", "plug", "keys", "sun", "clock" }; static readonly int[] order = { 0, 1, 5, 6, 2, 4, 3 };
 
         public MainWindow(Engine e, Tray t) : base(1000, 676)
         {
@@ -271,9 +287,10 @@ namespace DeskFlip
             }
             Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             TopMost = true; TopMost = false; Activate(); Invalidate();
-            if (page == 3) Scan();
+            if (page == 3) Scan(); if (page == 5) eng.ReadLevels(); if (page == 6) programs = null;
         }
         public void Changed() { if (Visible) Invalidate(); }
+        protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (volAt != 0) { volAt = 0; cfg.Save(); } }
         protected override void OnFormClosing(FormClosingEventArgs e) { if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); return; } base.OnFormClosing(e); }
 
         protected override bool ProcessCmdKey(ref Message m, Keys k)
@@ -321,7 +338,7 @@ namespace DeskFlip
                 Text_("Both PCs say it's them, so neither takes input from the other.", R(L + 18, y + 31, PW - 30, 20), 13, Theme.Muted);
                 float ox = ButtonAt(cfg.Name + " (this PC)", L + 18, y + 58, delegate { tray.KeyboardIsHere(true); }); ButtonAt(other, ox, y + 58, delegate { tray.KeyboardIsHere(false); }); y += 124;
             }
-            if (tab == 0) Screens(y); else if (tab == 1) Computers(y); else if (tab == 2) Options(y); else if (tab == 3) Monitors(y); else Shortcuts(y);
+            if (tab == 0) Screens(y); else if (tab == 1) Computers(y); else if (tab == 2) Options(y); else if (tab == 3) Monitors(y); else if (tab == 5) Controls_(y); else if (tab == 6) Automatic(y); else Shortcuts(y);
         }
         void Label_(string s, float x, float y) { Text_(s, R(x, y, 360, 22), 13, Theme.Muted, true); }
 
@@ -336,17 +353,19 @@ namespace DeskFlip
                 Text_("DeskFlip doesn't know your monitors yet", R(L, y + 88, PW, 28), 19, Theme.Text, true, Mid);
                 Text_("With this PC showing on them, let it learn which cables it's on.", R(L, y + 118, PW, 22), 13.5f, Theme.Muted, false, Mid); Button("Set up monitors", R(L + PW / 2 - 70, y + 154, 140, 36), delegate { Open(3); }, true); return;
             }
-            bool tight = y > 120; float gap = 26, mw = Math.Min(w.Length == 1 ? 420 : 352, (PW - gap * (w.Length - 1)) / w.Length), mh = mw * (tight ? .36f : .5625f), x0 = L + (PW - (mw * w.Length + gap * (w.Length - 1))) / 2, foot = tight ? 26 : 38;
+            bool tight = y > 120, tall = w.Length == 2 && eng.Stacked; float gap = 26, mw = Math.Min(w.Length == 1 ? 420 : 352, (PW - gap * (w.Length - 1)) / w.Length), mh = mw * (tight ? .36f : .5625f), x0 = L + (PW - (mw * w.Length + gap * (w.Length - 1))) / 2, foot = tight ? 26 : 38;
+            if (tall) { mw = tight ? 190 : 256; mh = mw * .5625f; x0 = L + 40; gap = 14; }
             for (int i = 0; i < w.Length; i++)
             {
-                int n = i; float x = x0 + i * (mw + gap); RectangleF r = R(x, y, mw, mh); bool same = Theme.Same(w[i], live[i]);
+                int n = i; float x = tall ? x0 : x0 + i * (mw + gap), my = tall ? y + i * (mh + gap) : y; RectangleF r = R(x, my, mw, mh); bool same = Theme.Same(w[i], live[i]);
                 int st = Click_("mon" + i, r, delegate { string[] v = Want(); int at = pcs.FindIndex(delegate(string p) { return Theme.Same(p, v[n]); }); v[n] = pcs[(at + 1) % pcs.Count]; }, 10);
-                Monitor(r, Theme.Pc(w[i]), To("glow" + i, st > 0 ? 1 : 0), true);
-                Text_(w[i], R(x + 12, y + mh / 2 - 27, mw - 24, 36), 25, Theme.Text, true, Mid);
-                Text_(same ? "On screen now" : "Showing " + live[i] + " until you switch", R(x + 12, y + mh / 2 + 9, mw - 24, 20), 13, Theme.Mix(Theme.Text, Theme.Pc(w[i]), .25), false, Mid);
-                Segments("seg" + i, R(x, y + mh + foot, mw, 40), pcs, w[i], delegate(string p) { return Theme.Pc(p); }, delegate(string p) { Want()[n] = p; });
+                Monitor(r, Theme.Pc(w[i]), To("glow" + i, st > 0 ? 1 : 0), !tall || i == 1);
+                Text_(w[i], R(x + 12, my + mh / 2 - 27, mw - 24, 36), tall ? 21 : 25, Theme.Text, true, Mid);
+                Text_(same ? "On screen now" : "Showing " + live[i] + " until you switch", R(x + 12, my + mh / 2 + 9, mw - 24, 20), 13, Theme.Mix(Theme.Text, Theme.Pc(w[i]), .25), false, Mid);
+                if (tall) Text_(eng.ScreenName(i), R(x + mw + 32, my + mh / 2 - 44, 200, 22), 13, Theme.Muted, true);
+                Segments("seg" + i, tall ? R(x + mw + 30, my + mh / 2 - 18, Math.Min(PW - mw - 90, 340), 40) : R(x, y + mh + foot, mw, 40), pcs, w[i], delegate(string p) { return Theme.Pc(p); }, delegate(string p) { Want()[n] = p; });
             }
-            y += mh + foot + 40 + (tight ? 20 : 34);
+            y += tall ? 2 * mh + gap + 46 : mh + foot + 40 + (tight ? 20 : 34);
             Label_("Saved layouts", L, y); Text_("Ctrl+Alt and the number, from anywhere", R(W - 336, y, 300, 22), 13, Theme.Faint, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 32;
             List<KeyValuePair<int, string>> sc = eng.SceneList(); sc.Sort(delegate(KeyValuePair<int, string> a, KeyValuePair<int, string> b) { return a.Key.CompareTo(b.Key); });
             int free = 0; for (int i = 9; i >= 1; i--) if (!sc.Exists(delegate(KeyValuePair<int, string> k) { return k.Key == i; })) free = i;
@@ -374,8 +393,9 @@ namespace DeskFlip
             foreach (Peer w in eng.Trust.Waiting())
             {
                 Peer p = w; if (y > H - 260) break; bool old = p.Id == "", pau = !old && eng.Trust.Paused(p.Id); Box(R(L, y, PW, 70), Theme.Mix(Theme.Panel, Theme.Warn, .08), 14, Theme.Mix(Theme.Panel, Theme.Warn, .45)); Box(R(L + 16, y + 16, 38, 38), Theme.Mix(Theme.Panel, Theme.Warn, .22), 11); Glyph("pc", L + 26, y + 26, 18, Theme.Warn);
-                Text_(p.Name + (old ? " needs an update" : pau ? " is disconnected" : " wants to connect"), R(L + 70, y + 13, 380, 24), 15, Theme.Text, true); Text_(old ? "It has version " + (p.App == "" ? "?" : p.App) + ". Update it to connect again." : pau ? "You disconnected it." : "Both PCs should show " + eng.Trust.CompareWith(p) + ".", R(L + 70, y + 35, 420, 20), 13, Theme.Muted);
-                if (!old) { Button(pau ? "Reconnect" : "Allow", R(L + PW - 116, y + 17, 100, 36), delegate { if (pau) eng.Trust.Resume(p.Id); else eng.Allow(p); }, true, true, "al" + p.Id); if (!pau) Button("Block", R(L + PW - 200, y + 17, 76, 36), delegate { eng.Trust.Remove(p.Id, p.Name); }, false, true, "bl" + p.Id); }
+                Text_(p.Name + (old ? " needs an update" : pau ? " is disconnected" : eng.Trust.Late(p) ? " is waiting" : " wants to connect"), R(L + 70, y + 13, 380, 24), 15, Theme.Text, true); Text_(old ? "It has version " + (p.App == "" ? "?" : p.App) + ". Update it to connect again." : pau ? "You disconnected it." : eng.Trust.Late(p) ? "It's outside the hours you set for it." : "Both PCs should show " + eng.Trust.CompareWith(p) + ".", R(L + 70, y + 35, 420, 20), 13, Theme.Muted);
+                if (!old && eng.Trust.Late(p)) { string k9 = p.Id; Button("Its page", R(L + PW - 116, y + 17, 100, 36), delegate { one = k9; Settle = true; }, false, true, "pg" + p.Id); }
+                else if (!old) { Button(pau ? "Reconnect" : "Allow", R(L + PW - 116, y + 17, 100, 36), delegate { if (pau) eng.Trust.Resume(p.Id); else eng.Allow(p); }, true, true, "al" + p.Id); if (!pau) Button("Block", R(L + PW - 200, y + 17, 76, 36), delegate { eng.Trust.Remove(p.Id, p.Name); }, false, true, "bl" + p.Id); }
                 else Button("Update it", R(L + PW - 116, y + 17, 100, 36), delegate { p.Send(new Packet(Msg.Update)); note = "asked"; }, false, true, "up" + p.Name); y += 82;
             }
             List<string> names = new List<string>(); names.Add(cfg.Name);
@@ -401,7 +421,8 @@ namespace DeskFlip
             string k2 = Config.Grouped(cfg.PairingCode); const float cw = 250; float cx = L + PW - 20 - 68 - 8 - 92 - 8 - cw; Text_(tail ? "Without Tailscale" : "Pairing code", R(L + 20, y + 66, cx - L - 26, 34), 13, Theme.Muted);
             Box(R(cx, y + 65, cw, 36), Theme.Back, 9, Theme.Line); Text_(showCode ? k2 : "\u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022  \u2022\u2022\u2022\u2022\u2022", R(cx, y + 65, cw, 36), 14, showCode ? Theme.Text : Theme.Muted, true, Mid);
             Button(showCode ? "Hide" : "Show", R(cx + cw + 8, y + 65, 68, 36), delegate { showCode = !showCode; }, false, true, "code"); Button("New code", R(L + PW - 112, y + 65, 92, 36), delegate { eng.ChangeCode(); showCode = true; eng.Hud("New pairing code", "Connected PCs have it already. Any that are off need it typed in, unless they use Tailscale.", false); }, false, true, "newcode");
-            if (cfg.Blocked.Count > 0) { float bx = LinkAt(cfg.Blocked.Count == 1 ? "1 PC is blocked" : cfg.Blocked.Count + " PCs are blocked", L + 2, H - 42, delegate { }, "blk"); foreach (KeyValuePair<string, string> b in new Dictionary<string, string>(cfg.Blocked)) { string k = b.Key; if (bx > W - 200) break; bx = LinkAt("Unblock " + b.Value, bx, H - 42, delegate { eng.Trust.Unblock(k); }, "un" + k); } }
+            LinkAt("Who connected, and when", W - 36 - 160, H - 42, tray.OpenJournal);
+            if (cfg.Blocked.Count > 0) { float bx = LinkAt(cfg.Blocked.Count == 1 ? "1 PC is blocked" : cfg.Blocked.Count + " PCs are blocked", L + 2, H - 42, delegate { }, "blk"); foreach (KeyValuePair<string, string> b in new Dictionary<string, string>(cfg.Blocked)) { string k = b.Key; if (bx > W - 400) break; bx = LinkAt("Unblock " + b.Value, bx, H - 42, delegate { eng.Trust.Unblock(k); }, "un" + k); } }
         }
         void OnePc(float y)
         {
@@ -410,17 +431,22 @@ namespace DeskFlip
             Button("Remove", R(L + PW - 90, y + 8, 90, 36), delegate { if (sure != key) { sure = key; return; } sure = ""; eng.RemovePc(key, n); one = ""; }, false, true, "rm"); if (sure == key) Text_("Press again: it's cut off from all your PCs", R(L + PW - 400, y + 8, 298, 36), 13, Theme.Warn, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 76;
             float w = (PW - 20) / 2, b = L + w + 20; const float h = 58; Label_("What " + n + " may do on this PC", L, y); y += 28; Surface(R(L, y, w, 3 * h)); Surface(R(b, y, w, 3 * h));
             Action<float, float, string, string, char, bool> sw = delegate(float x, float yy, string t, string d, char k, bool first) { bool on = f.Deny.IndexOf(k) < 0; Switch_(R(x, yy, w, h), t, d, on, first, delegate { eng.Trust.Set(key, k, !on); }); };
-            sw(L, y, "Use the keyboard and mouse", "Includes unlocking it", May.Control, true); sw(L, y + h, "See windows and screens", "And open programs, if it has control", May.Windows, false); sw(L, y + 2 * h, "Exchange files", "Both ways", May.Files, false);
+            sw(L, y, "Use the keyboard and mouse", "Includes unlocking it", May.Control, true); sw(L, y + h, "See windows and screens", "And open programs, if it has control", May.Windows, false); sw(L, y + 2 * h, "Exchange files", "And find ones in Documents, Downloads...", May.Files, false);
             sw(b, y, "Read this PC's clipboard", "Gets what you copy here", May.ReadClip, true); sw(b, y + h, "Put things on this clipboard", "What you copy there can be pasted here", May.WriteClip, false); sw(b, y + 2 * h, "Hear this PC", "Play its sound over there", May.Hear, false);
-            y += 3 * h + 24; Label_("Here", L, y); y += 28; Surface(R(L, y, PW, h)); Switch_(R(L, y, PW, h), "Play " + n + "'s sound on this PC", p == null ? "Starts when it connects" : "Turn its own speakers down if you hear everything twice", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
+            y += 3 * h + 20; Label_("When it may connect", L, y); y += 26; List<string> when = new List<string> { "Any time", "Weekdays 8 to 6", "Evenings, weekends", "This network only", "Ask me" }; const string wk = "awenk"; int wi = wk.IndexOf(f.When);
+            if (f.Until != 0) { Text_("Visiting until " + new DateTime(f.Until, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm") + ". Then it has to ask again.", R(L, y, PW - 160, 40), 13.5f, Theme.Text); Button("Let it stay", R(L + PW - 120, y + 2, 120, 36), delegate { f.Until = 0; f.Deny = ""; cfg.Save(); }); }
+            else Segments("when", R(L, y, PW, 40), when, when[Math.Max(0, wi)], delegate(string q) { return null; }, delegate(string q) { eng.Trust.SetWhen(key, wk[when.IndexOf(q)]); });
+            y += 40 + 20; Label_("Its sound", L, y); y += 26; Surface(R(L, y, PW, h)); Switch_(R(L, y, w, h), "Play it on this PC", p == null ? "Starts when it connects" : "And on its own speakers too", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
+            if (f.Hear) { Slider("vol", R(b + 8, y + 9, w - 130, 40), f.Vol / 100f, delegate(float v) { f.Vol = (int)Math.Round(v * 100); volAt = Environment.TickCount; }); Button(f.Mute ? "Only here" : "Both", R(L + PW - 112, y + 11, 96, 36), delegate { eng.Sound.Hush(key, !f.Mute); }, false, true, "hush"); }
         }
+        int volAt;
         string sure = "";
 
         // ---- Settings
 
-        void Switch_(RectangleF r, string t, string d, bool on, bool first, Action flip)
+        void Switch_(RectangleF r, string t, string d, bool on, bool first, Action flip, string fix = null)
         {
-            int st = Click_(t, RectangleF.Inflate(r, -4, -4), delegate { flip(); cfg.Save(); }, 10); float h = To("h" + t, st > 0 ? 1 : 0), v = To("v" + t, on ? 1 : 0);
+            bool set = fix != null && cfg.Fixed.Contains(fix); if (set) d = "Set by your organization"; int st = set ? 0 : Click_(t, RectangleF.Inflate(r, -4, -4), delegate { flip(); cfg.Save(); }, 10); float h = To("h" + t, st > 0 ? 1 : 0), v = To("v" + t, on ? 1 : 0);
             if (h > 0) Box(RectangleF.Inflate(r, -4, -4), Theme.Mix(Theme.Panel, Theme.Raised, h * .7), 10); if (!first) Rule(r.X + 18, r.Y, r.Width - 18);
             Text_(t, R(r.X + 18, r.Y + 9, r.Width - 92, 22), 14, Theme.Text, true); Text_(d, R(r.X + 18, r.Y + 30, r.Width - 88, 20), 12.5f, Theme.Muted);
             RectangleF s = R(r.Right - 60, r.Y + r.Height / 2 - 12, 42, 24); Box(s, Theme.Mix(Theme.Raised, Theme.Text, v), 12, v > .5f ? (Color?)null : Theme.Mix(Theme.Line, Theme.Text, .18)); float z = 16 + 2 * v; Box(R(s.X + 4 - v + v * 18, s.Y + 12 - z / 2, z, z), Theme.Mix(Theme.Muted, Theme.Back, v), z / 2);
@@ -435,32 +461,81 @@ namespace DeskFlip
         {
             float w = (PW - 20) / 2, a = L, b = L + w + 20; const float h = 58; float y0 = y;
             Label_("Sharing", a, y); y += 28; Surface(R(a, y, w, 4 * h));
-            Switch_(R(a, y, w, h), "Move the mouse between PCs", "Push the pointer across the gap", cfg.CrossEdges, true, delegate { cfg.CrossEdges = !cfg.CrossEdges; });
-            Switch_(R(a, y + h, w, h), "Windows and apps", "Use one PC's programs on another", cfg.ShareWindows, false, delegate { cfg.ShareWindows = !cfg.ShareWindows; });
-            Switch_(R(a, y + 2 * h, w, h), "Clipboard", "Password managers are skipped", cfg.ShareClipboard, false, delegate { cfg.ShareClipboard = !cfg.ShareClipboard; });
-            Switch_(R(a, y + 3 * h, w, h), "Files", "Drag or copy, up to " + (cfg.MaxFileMB >= 1024 ? cfg.MaxFileMB / 1024 + " GB" : cfg.MaxFileMB + " MB"), cfg.ShareFiles, false, delegate { cfg.ShareFiles = !cfg.ShareFiles; });
+            Switch_(R(a, y, w, h), "Move the mouse between PCs", "Push the pointer across the gap", cfg.CrossEdges, true, delegate { cfg.CrossEdges = !cfg.CrossEdges; }, "cross_edges");
+            Switch_(R(a, y + h, w, h), "Windows and apps", "Use one PC's programs on another", cfg.ShareWindows, false, delegate { cfg.ShareWindows = !cfg.ShareWindows; }, "share_windows");
+            Switch_(R(a, y + 2 * h, w, h), "Clipboard", "Password managers are skipped", cfg.ShareClipboard, false, delegate { cfg.ShareClipboard = !cfg.ShareClipboard; }, "share_clipboard");
+            Switch_(R(a, y + 3 * h, w, h), "Files", "Drag or copy, up to " + (cfg.MaxFileMB >= 1024 ? cfg.MaxFileMB / 1024 + " GB" : cfg.MaxFileMB + " MB"), cfg.ShareFiles, false, delegate { cfg.ShareFiles = !cfg.ShareFiles; }, "share_files");
             float ya = y + 4 * h + 24; y = y0;
             Label_("Sleep and sign-in", b, y); y += 28; Surface(R(b, y, w, 2 * h));
-            Switch_(R(b, y, w, h), "Keep PCs awake together", "While you're using any of them", cfg.KeepAwake, true, delegate { cfg.KeepAwake = !cfg.KeepAwake; });
+            Switch_(R(b, y, w, h), "Keep PCs awake together", "While you're using any of them", cfg.KeepAwake, true, delegate { cfg.KeepAwake = !cfg.KeepAwake; }, "keep_awake");
             Switch_(R(b, y + h, w, h), "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "And sign in to it after a restart" : "Starting..." : "Adds a Windows service to this PC", Secure.Installed, false, FlipUnlock);
-            y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 2 * h));
-            Switch_(R(b, y, w, h), "Dock", "Rest the mouse on the top edge", cfg.Dock, true, delegate { cfg.Dock = !cfg.Dock; });
+            y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 3 * h));
+            Switch_(R(b, y, w, h), "Dock", "Rest the mouse on the top edge", cfg.Dock, true, delegate { cfg.Dock = !cfg.Dock; }, "dock");
             Switch_(R(b, y + h, w, h), "Bring stranded windows along", "When this PC gives up a screen", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });
+            Switch_(R(b, y + 2 * h, w, h), "Clipboard history", "Ctrl+Alt+V. In memory only", cfg.History, false, delegate { cfg.History = !cfg.History; if (!cfg.History) eng.Clip.ForgetAll(); }, "history");
             y = ya; Label_("Connection and updates", a, y); y += 28; Surface(R(a, y, w, 2 * h));
-            Switch_(R(a, y, w, h), "Tailscale", !cfg.UseTailscale ? "Off" : Tail.Up ? "Signed in as " + Tail.Account : Tail.State, cfg.UseTailscale, true, delegate { cfg.UseTailscale = !cfg.UseTailscale; });
-            Switch_(R(a, y + h, w, h), "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, false, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; });
-            Updater u = tray.Updates; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
-            ButtonAt(u.Ready ? "Update every PC" : "Check for updates", b, y + 68, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready);
+            Switch_(R(a, y, w, h), "Tailscale", !cfg.UseTailscale ? "Off" : Tail.Up ? "Signed in as " + Tail.Account : Tail.State, cfg.UseTailscale, true, delegate { cfg.UseTailscale = !cfg.UseTailscale; }, "use_tailscale");
+            Switch_(R(a, y + h, w, h), "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, false, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; }, "auto_update");
+            Updater u = tray.Updates; y += 56; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
+            ButtonAt(u.Ready ? "Update every PC" : "Check for updates", b, y + 60, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready);
             float fx = L, fy = H - 42; fx = LinkAt("Settings file", fx, fy, tray.OpenSettings); fx = LinkAt("Log", fx, fy, tray.OpenLog); fx = LinkAt("Show the tips again", fx, fy, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); fx = LinkAt("Restart", fx, fy, tray.Restart); LinkAt("Quit", fx, fy, tray.Quit);
         }
+
+        // ---- Controls: the things you'd reach for a button or a phone for
+
+        string sureAll = "";
+        void Controls_(float y)
+        {
+            float w = (PW - 20) / 2, b = L + w + 20; Label_("Monitors", L, y); y += 28; Surface(R(L, y, PW, 116));
+            Glyph("sun", L + 20, y + 20, 18, Theme.Muted); Text_("Brightness", R(L + 50, y + 10, 100, 38), 14, Theme.Text, true); Slider("bright", R(L + 160, y + 9, PW - 260, 40), eng.Bright / 100f, delegate(float v) { eng.Level(0x10, (int)Math.Round(v * 100)); }); Text_(eng.Bright + "%", R(L + PW - 84, y + 10, 64, 38), 14, Theme.Muted, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); Rule(L + 20, y + 58, PW - 20);
+            Text_("Contrast", R(L + 50, y + 68, 100, 38), 14, Theme.Text, true); Slider("contrast", R(L + 160, y + 67, PW - 260, 40), eng.Contrast / 100f, delegate(float v) { eng.Level(0x12, (int)Math.Round(v * 100)); }); Text_(eng.Contrast + "%", R(L + PW - 84, y + 68, 64, 38), 14, Theme.Muted, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+            y += 140; int n = eng.Net.All().Count + 1; Label_("Every PC at once", L, y); Text_(n == 1 ? "Only this one is connected" : n + " PCs, this one included", R(W - 336, y, 300, 22), 13, Theme.Faint, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 28; string[] act = { "lock", "Lock", "sleep", "Sleep", "restart", "Restart", "off", "Shut down" }; float bw = (PW - 36) / 4;
+            for (int i = 0; i < 4; i++) { string a = act[i * 2]; bool ask = i > 0; Button(sureAll == a ? "Press again" : act[i * 2 + 1], R(L + i * (bw + 12), y, bw, 44), delegate { if (ask && sureAll != a) { sureAll = a; return; } sureAll = ""; eng.Run(a); }, sureAll == a, true, "all" + a); }
+            y += 68; Label_("Quick tools", L, y); y += 28; bw = (PW - 24) / 3;
+            Action<int, string, string, string, Action> tool = delegate(int i, string g, string t, string k, Action a) { RectangleF r = R(L + i * (bw + 12), y, bw, 62); int st = Click_("tool" + i, r, a, 12); Box(r, Glide("to" + i, Theme.Panel, Theme.Raised, st > 0), 12, Theme.Line); Glyph(g, r.X + 18, r.Y + 22, 18, Theme.Text); Text_(t, R(r.X + 50, r.Y + 10, bw - 60, 22), 14, Theme.Text, true); Text_(k, R(r.X + 50, r.Y + 31, bw - 60, 20), 12.5f, Theme.Muted); };
+            tool(0, "search", "Find a file", "Ctrl+Alt+F", delegate { Hide(); eng.ShowFind(); }); tool(1, "files", "Clipboard history", "Ctrl+Alt+V", delegate { Hide(); eng.ShowHistory(); }); tool(2, "screens", "Copy this screen", "Ctrl+Alt+S", delegate { Hide(); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(350); eng.Do(Engine.Shot); }); });
+            y += 86; Label_("Your phone", L, y); y += 28; Phone ph = tray.Phone; Surface(R(L, y, PW, cfg.PhoneOn ? 132 : 58)); Switch_(R(L, y, PW, 58), "Phone remote", cfg.PhoneOn && !ph.On ? "Port " + Phone.Port + " is in use by another program" : "Switch screens, dim, lock and wake from your phone's browser", cfg.PhoneOn, true, delegate { cfg.PhoneOn = !cfg.PhoneOn; ph.Set(cfg.PhoneOn); }, "phone");
+            if (cfg.PhoneOn) { Rule(L + 20, y + 58, PW - 20); Text_("Open " + address(ph) + " on your phone and type", R(L + 20, y + 64, 420, 30), 13.5f, Theme.Text); Text_(ph.Code.Substring(0, 3) + " " + ph.Code.Substring(3), R(L + PW - 220, y + 62, 200, 34), 23, Theme.Text, true, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); int c; lock (cfg.Phones) c = cfg.Phones.Count; Text_(c == 0 ? "Same Wi-Fi, or Tailscale on both. The code works once." : c + (c == 1 ? " phone" : " phones") + " connected", R(L + 20, y + 94, 400, 26), 13, Theme.Muted); if (c > 0) LinkAt("Forget them", L + PW - 100, y + 93, delegate { lock (cfg.Phones) cfg.Phones.Clear(); cfg.Save(); }); }
+        }
+        string addr = ""; int addrAt; string address(Phone p) { if (addr == "" || unchecked(Environment.TickCount - addrAt) > 15000) { addr = p.Address(); addrAt = Environment.TickCount; } return addr; }
+
+        // ---- Automation
+
+        List<string> programs; int nWhen, nHour = 22, nMin, nDays, nDo, nPc, nSlot; string nApp = "", nExe = "";
+        static readonly string[] dayWords = { "every day", "weekdays", "weekends" };
+        void Actions(List<string> said, List<string> cmd)
+        {
+            foreach (KeyValuePair<int, string> s in eng.SceneList()) { said.Add("show " + s.Value.Replace(" | ", " + ")); cmd.Add("layout " + s.Key); }
+            foreach (int v in new int[] { 10, 25, 40, 55, 70, 85, 100 }) { said.Add("set brightness to " + v + "%"); cmd.Add("brightness " + v); } said.Add("lock every PC"); cmd.Add("lock"); said.Add("put every PC to sleep"); cmd.Add("sleep"); said.Add("lock this PC"); cmd.Add("lock " + cfg.Name);
+        }
+        string Said(string c) { List<string> a = new List<string>(), b = new List<string>(); Actions(a, b); int i = b.IndexOf(c); return i >= 0 ? a[i] : c; }
+        void Automatic(float y)
+        {
+            if (programs == null) { programs = eng.OpenPrograms(); if (programs.Count > 0) { if (nApp == "") nApp = programs[0]; if (nExe == "") nExe = programs[0]; } }
+            Label_("Do something by itself", L, y); if (!cfg.KeyboardHere) Text_("Times run on the PC with the keyboard", R(W - 336, y, 300, 22), 13, Theme.Faint, false, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); y += 28; const float h = 46; List<Rule> rules = cfg.Rules; int show = Math.Min(rules.Count, 4); Surface(R(L, y, PW, show * h + 62));
+            for (int i = 0; i < show; i++) { Rule q = rules[i]; Glyph(q.App == null ? "clock" : "grid", L + 20, y + 15, 16, Theme.Muted); Text_(q.Said() + ", " + Said(q.Do), R(L + 50, y, PW - 110, h), 14, Theme.Text); Gone_("ar" + i, L + PW - 46, y + 10, delegate { List<Rule> z = new List<Rule>(cfg.Rules); z.Remove(q); cfg.Rules = z; cfg.Save(); }); y += h; Rule(L + 20, y, PW - 20); }
+            float x = L + 16; Menu_("w", R(x, y + 13, 130, 36), nWhen == 0 ? "At a time" : "When I open", new List<string> { "At a time", "When I open" }, delegate(int i) { nWhen = i; }); x += 138;
+            if (nWhen == 0) { List<string> hh = new List<string>(), mm = new List<string>(); for (int i = 0; i < 24; i++) hh.Add(i.ToString("00")); for (int i = 0; i < 60; i += 5) mm.Add(i.ToString("00")); Menu_("h", R(x, y + 13, 66, 36), hh[nHour], hh, delegate(int i) { nHour = i; }); x += 70; Menu_("mi", R(x, y + 13, 66, 36), mm[nMin], mm, delegate(int i) { nMin = i; }); x += 74; Menu_("d", R(x, y + 13, 114, 36), dayWords[nDays], new List<string>(dayWords), delegate(int i) { nDays = i; }); x += 122; }
+            else { Menu_("ap", R(x, y + 13, 258, 36), nApp == "" ? "Open the program first" : nApp, programs, delegate(int i) { nApp = programs[i]; }); x += 266; }
+            List<string> said = new List<string>(), cmd = new List<string>(); Actions(said, cmd); nDo = Math.Min(nDo, said.Count - 1); float aw = L + PW - 16 - 66 - 8 - x; Menu_("do", R(x, y + 13, aw, 36), said[nDo], said, delegate(int i) { nDo = i; });
+            Button("Add", R(L + PW - 82, y + 13, 66, 36), delegate { Rule q = new Rule(); q.When = nWhen == 0 ? "time " + nHour.ToString("00") + ":" + (nMin * 5).ToString("00") + (nDays == 0 ? "" : " " + dayWords[nDays]) : "app " + nApp; q.Do = cmd[nDo]; if (nWhen == 0) { TimeSpan t = new TimeSpan(nHour, nMin * 5, 0); if (DateTime.Now.TimeOfDay > t) q.Fired = DateTime.Now.ToString("yyyyMMdd"); } List<Rule> z = new List<Rule>(cfg.Rules); z.Add(q); cfg.Rules = z; cfg.Save(); }, true, (nWhen == 0 || nApp != "") && rules.Count < 4, "addrule"); y += 62 + 26;
+
+            Label_("Open a program where you want it", L, y); y += 28; List<Spot> spots = cfg.Spots; show = Math.Min(spots.Count, 4); Surface(R(L, y, PW, show * h + 62));
+            for (int i = 0; i < show; i++) { Spot q = spots[i]; Box(R(L + 24, y + 19, 8, 8), Theme.Pc(q.Pc), 4); Text_(q.Exe + " opens on " + q.Pc + (eng.IsFar(q.Pc) ? "" : ", " + eng.ScreenName(q.Slot).ToLowerInvariant()), R(L + 50, y, PW - 110, h), 14, Theme.Text); Gone_("sp" + i, L + PW - 46, y + 10, delegate { List<Spot> z = new List<Spot>(cfg.Spots); z.Remove(q); cfg.Spots = z; cfg.Save(); }); y += h; Rule(L + 20, y, PW - 20); }
+            List<string> pcs = eng.PCs(); foreach (Peer p in eng.Far()) pcs.Add(p.Name); nPc = Math.Min(nPc, pcs.Count - 1); List<string> sc = new List<string>(); for (int i = 0; i < Math.Max(1, eng.CurrentLayout.Owners.Length); i++) sc.Add(eng.ScreenName(i)); nSlot = Math.Min(nSlot, sc.Count - 1); x = L + 16; float each = (PW - 32 - 66 - 24) / 3;
+            Menu_("ex", R(x, y + 13, each, 36), nExe == "" ? "Open the program first" : nExe, programs, delegate(int i) { nExe = programs[i]; }); x += each + 8; Menu_("pc", R(x, y + 13, each, 36), "on " + pcs[nPc], pcs, delegate(int i) { nPc = i; }); x += each + 8; Menu_("sl", R(x, y + 13, each, 36), sc[nSlot], sc, delegate(int i) { nSlot = i; });
+            Button("Add", R(L + PW - 82, y + 13, 66, 36), delegate { Spot q = new Spot(); q.Exe = nExe; q.Pc = pcs[nPc]; q.Slot = nSlot; List<Spot> z = new List<Spot>(cfg.Spots); z.RemoveAll(delegate(Spot o) { return Theme.Same(o.Exe, q.Exe); }); z.Add(q); cfg.Spots = z; cfg.Save(); }, true, nExe != "" && spots.Count < 4, "addspot"); y += 62 + 14;
+            if (y < H - 60) Wrap("Lists the programs that are open right now. For anything more, the settings file takes any command, and so do scripts: DeskFlip.exe /do layout 2", R(L, y, PW, 40), 13, Theme.Muted);
+        }
+        void Gone_(string key, float x, float y, Action a) { int st = Click_(key, R(x, y, 26, 26), a); Glyph("x", x + 6, y + 6, 14, st > 0 ? Theme.Text : Theme.Muted); }
 
         // ---- Shortcuts
 
         void Shortcuts(float y)
         {
-            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the left screen", "Page Down", "Next PC on the right screen", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "Drag", "Move a window from another PC, from anywhere in it" };
-            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 30; const float h = 52; Surface(R(L, y, PW, k.Length / 2 * h));
-            for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 12); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
+            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "Drag", "Move a window from another PC, from anywhere in it" };
+            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 42; Surface(R(L, y, PW, k.Length / 2 * h));
+            for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 7); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
             Text_("The mouse works too: rest it on the top edge of any screen for the dock.", R(L, y + k.Length / 2 * h + 14, PW, 24), 13, Theme.Muted);
         }
 

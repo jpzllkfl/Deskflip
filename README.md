@@ -6,7 +6,7 @@
 
 ![Desk view: two monitors, one showing each PC, with a third PC's windows below](docs/images/desk-view.png)
 
-**[Download the latest version](https://github.com/jpzllkfl/Deskflip/releases/latest)** (Windows 10 or 11, 64-bit)
+**[Download the latest version](https://github.com/jpzllkfl/Deskflip/releases/latest)** (Windows 10 or 11, 64-bit). There's an early [version for Linux](linux/README.md) too.
 
 <sub>Pictures are from a test setup, so the windows look plainer than on Windows.</sub>
 
@@ -20,6 +20,9 @@
 - **Plays another PC's sound here**, if you want it to.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.
 - **Reaches PCs anywhere with [Tailscale](https://tailscale.com).** Your PCs on the same Tailscale account find each other, with no pairing code and no setup.
+- **Finds a file on any PC**, keeps a **clipboard history** across them, and dims every monitor with one slider.
+- **Does things by itself:** layouts by time of day or by program, and programs that always open on the screen you like.
+- **Answers to your phone**, scripts and Stream Deck.
 - **Updates itself.** One click updates every connected PC.
 
 ## Two kinds of PC
@@ -63,6 +66,9 @@ To remove it, run `Uninstall.cmd`.
 | `Home` | All screens to the PC with the keyboard |
 | `Page Up`, `Page Down` | Next PC on the left or right monitor |
 | `End` | Ctrl+Alt+Del on the PC you're using |
+| `V` | Clipboard history |
+| `F` | Find a file on any PC |
+| `S` | Copy a picture of this screen |
 | `Enter` | Send the active window to the other PC's screen, or back |
 | Drag with the mouse | Move a window from another PC, from anywhere in it |
 
@@ -75,6 +81,18 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 ![One PC's page, with a switch for each thing it may do](docs/images/pcs.png)
 
 **Remove** cuts a PC off from this one and every other PC that's connected at the time. A PC that's off then needs it removed there too. When a far PC is using this one, a card in the corner says so and lets you disconnect it.
+
+**When it may connect** is on the same page: any time, weekdays from 8 to 6, evenings and weekends, only on this network, or ask every time. Someone visiting can be let in for an hour from the prompt itself.
+
+## Controls and automation
+
+**Controls** has brightness, contrast, and lock, sleep, restart and shut down for every PC at once. It's also where you turn on the phone remote.
+
+![The Controls page](docs/images/controls.png)
+
+**Automation** switches layouts, dims or locks at a time of day or when you open a program, and sends a program's windows to the PC and screen you choose. [Commands](docs/commands.md) lists what automation and scripts can do.
+
+![The Automation page](docs/images/automation.png)
 
 ## Sleep and lock screens
 
@@ -89,7 +107,7 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 - Without **Unlock from other PCs**, another PC's lock screen, sign-in screen and administrator prompts can't be controlled.
 - A disk password or PIN asked for before Windows starts has to be typed at the PC.
 - Protected video, such as Netflix in some browsers, shows black in a window from another PC.
-- Another PC's sound still plays on its own speakers too, and arrives about a tenth of a second late. Microphones aren't shared, so take calls on the PC you're sitting at.
+- Another PC's sound arrives about a tenth of a second late. Microphones aren't shared, so take calls on the PC you're sitting at.
 - Files are limited to 2 GB per drag by default. `max_file_mb` in the settings file changes it.
 
 ## Security
@@ -102,6 +120,11 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 - **Unlock from other PCs** is off until you turn it on. It adds a Windows service that runs as the system account, because Windows lets nothing less type on a lock screen, and it allows services to send Ctrl+Alt+Del. The service accepts input only from DeskFlip itself, running as administrator from Program Files, and only while a lock screen or prompt is showing. Passwords are passed along, never stored or logged. Turning it off removes all of it. With it on, any PC allowed to use the keyboard and mouse there can approve administrator prompts.
 - For signing in after a restart, the service keeps its own encrypted copy of the settings that only administrators and the system can read. Until someone signs in it serves only the sign-in screen: no files, clipboard or programs, and PCs it doesn't know are refused.
 - Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. Signing does, once it's switched on: see [Releasing](docs/releasing.md). You can turn off automatic updates in Settings.
+- **Clipboard history** stays in memory and is gone when DeskFlip restarts. Password managers are skipped.
+- **File search** covers your Desktop, Documents, Downloads, Pictures, Videos and Music. An allowed PC that may exchange files can search those and fetch from them, and each fetch is written in the connection history.
+- **The phone remote** is off until you turn it on. It answers only your own network and tailnet, needs a six-digit code once for each phone, and can't type, open programs, restart a PC or read your clipboard. Its page isn't encrypted on your Wi-Fi, so leave it off on networks you share with people you don't trust.
+- **Commands** are accepted only from programs running as you on the same PC.
+- **An organization can fix settings** in the registry under `HKLM\SOFTWARE\Policies\DeskFlip`, using the names from the settings file: `share_clipboard`, `share_files`, `share_windows`, `share_input`, `use_tailscale`, `auto_update`, `phone`, `history`, `new_pcs`, `max_file_mb`, `keep_awake`, `cross_edges`, `dock`.
 - DeskFlip never logs keystrokes or clipboard contents. It contacts GitHub to check for updates, and nothing else outside your own PCs.
 - Security software may flag it, because sharing a keyboard uses the same Windows feature a keylogger would. All the source is here.
 - On a PC your employer owns, check that you're allowed to run it. Clipboard, file and window sharing can each be turned off.
@@ -126,7 +149,7 @@ On the Monitors page, **Copy report** collects what's needed to [open an issue](
 
 There's nothing to install. `build.cmd` uses the C# compiler that's already in Windows, and `build.cmd test` runs the tests too. Running `Install.cmd` from a copy of the source builds and installs it.
 
-[How it works](docs/how-it-works.md) explains the design and what each file does. [CHANGELOG.md](CHANGELOG.md) lists what changed, and [ROADMAP.md](ROADMAP.md) what could come next.
+[How it works](docs/how-it-works.md) explains the design and what each file does. [The connection](docs/protocol.md) is written down for other systems. [CHANGELOG.md](CHANGELOG.md) lists what changed, and [ROADMAP.md](ROADMAP.md) what could come next.
 
 **Releasing:** set the version in `src/Update.cs`, add it to `CHANGELOG.md`, then on GitHub open **Actions**, **Build**, **Run workflow**. That builds, tests and publishes it, and checks that an older copy can update itself to it. Installed copies pick it up within hours. [Releasing](docs/releasing.md) covers signing.
 

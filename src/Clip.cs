@@ -72,10 +72,33 @@ namespace DeskFlip
         int copies;
         public void OnCopied()
         {
-            if (!cfg.ShareClipboard || !Look()) return; int n = Interlocked.Increment(ref copies);
+            if (!Look()) return; int n = Interlocked.Increment(ref copies); if (cfg.History) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(90); if (n == copies) try { ui.BeginInvoke((Action)NoteOwn); } catch { } }); if (!cfg.ShareClipboard) return;
             // Programs often put a copy together in several goes.
             ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(80); if (n != copies) return; foreach (Peer p in eng.Net.All()) if (eng.InUse(p)) Give(p.Name, true); });
         }
+        // ---- what's been copied lately, for the history window
+
+        readonly List<Copied> lately = new List<Copied>();
+        public List<Copied> Lately() { lock (lately) return new List<Copied>(lately); }
+        public void ForgetAll() { lock (lately) lately.Clear(); }
+        void NoteOwn()
+        {
+            Data d; lock (gate) d = cached; if (d == null) { try { d = Read(); } catch { return; } if (d == null) return; lock (gate) { d.Id = id; cached = d; } } Note(d.Text, d.Png, cfg.Name);
+        }
+        void Note(string text, byte[] png, string from)
+        {
+            if (!cfg.History || string.IsNullOrEmpty(text) && png == null || text != null && text.Length > 1 << 20 || png != null && png.Length > 12 << 20) return; Copied c = new Copied(); c.Text = text; c.Png = text == null ? png : null; c.From = from;
+            if (c.Png != null) try { using (Image i = Image.FromStream(new MemoryStream(c.Png))) { double k = Math.Min(1, Math.Min(156.0 / i.Width, 108.0 / i.Height)); Bitmap b = new Bitmap(Math.Max(1, (int)(i.Width * k)), Math.Max(1, (int)(i.Height * k))); using (Graphics g = Graphics.FromImage(b)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(i, 0, 0, b.Width, b.Height); } c.Small = b; } } catch { return; }
+            lock (lately)
+            {
+                lately.RemoveAll(delegate(Copied x) { return x.Text != null ? x.Text == c.Text : c.Png != null && x.Png.Length == c.Png.Length && SecureChannel.SameBytes(x.Png, c.Png); }); lately.Insert(0, c); long total = 0; for (int i = 0; i < lately.Count; i++) { total += lately[i].Png != null ? lately[i].Png.Length : lately[i].Text.Length * 2; if (i >= 100 || total > 80 << 20) { lately.RemoveRange(i, lately.Count - i); break; } }
+            }
+        }
+        public void PutBack(Copied c) { if (c.Text != null) Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, c.Text), true, 20, 50); else Clipboard.SetImage(new Bitmap(new MemoryStream(c.Png))); }
+        // Text from a phone, or a screenshot. From here on it's like anything else that was copied.
+        public void Take(string text, string from) { ui.BeginInvoke((Action)delegate { try { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 20, 50); eng.Hud("Ready to paste", "Sent from " + from + ".", false); } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } }); }
+        public void Take(Bitmap b) { ui.BeginInvoke((Action)delegate { try { Clipboard.SetImage(b); } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } }); }
+
         // Notices a change made here. True if there is one that others haven't been offered.
         bool Look()
         {
@@ -212,7 +235,7 @@ namespace DeskFlip
         }
 
         // ---- receiving, one transfer at a time per PC
-        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files; public string Dir, Token = "", Clip = ""; public FileStream Open; public Move Progress; public List<string> Top = new List<string>(); }
+        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files; public string Dir, Token = "", Clip = "", From = ""; public FileStream Open; public Move Progress; public List<string> Top = new List<string>(); }
         readonly Dictionary<Peer, In> incoming = new Dictionary<Peer, In>();
 
         public void OnBulk(Peer p, Msg t, BinaryReader r)
@@ -223,7 +246,7 @@ namespace DeskFlip
             if (t == Msg.ClipBegin)
             {
                 if (i != null && i.Open != null) i.Open.Dispose();
-                i = new In(); i.Id = id; i.Want = r.ReadInt64(); i.Files = r.ReadBoolean(); i.Total = r.ReadInt64(); i.Token = r.ReadString(); if (r.BaseStream.Position < r.BaseStream.Length) i.Clip = r.ReadString(); if (i.Token != "" && (SafeRelative(i.Token) == null || i.Token.IndexOf('\\') >= 0)) return;
+                i = new In(); i.Id = id; i.From = p.Name; i.Want = r.ReadInt64(); i.Files = r.ReadBoolean(); i.Total = r.ReadInt64(); i.Token = r.ReadString(); if (r.BaseStream.Position < r.BaseStream.Length) i.Clip = r.ReadString(); if (i.Token != "" && (SafeRelative(i.Token) == null || i.Token.IndexOf('\\') >= 0)) return;
                 if (!eng.Trust.Can(p, i.Token == "" ? May.WriteClip : May.Files) || i.Files && !eng.Trust.Can(p, May.Files) || !cfg.ShareClipboard && i.Token == "" || i.Files && !cfg.ShareFiles || i.Want > 100 << 20 || i.Total > (long)cfg.MaxFileMB << 20) i = null;
                 else if (i.Files)
                 {
@@ -276,7 +299,7 @@ namespace DeskFlip
                 if (text != null) o.SetData(DataFormats.UnicodeText, text);
                 if (html != null) o.SetData(DataFormats.Html, html);
                 if (rtf != null) o.SetData(DataFormats.Rtf, rtf);
-                if (r.ReadBoolean()) o.SetImage(new Bitmap(new MemoryStream(r.ReadBytes(r.ReadInt32()))));
+                byte[] png = r.ReadBoolean() ? r.ReadBytes(r.ReadInt32()) : null; if (png != null) o.SetImage(new Bitmap(new MemoryStream(png))); Note(text, png, i.From);
             }
             string mark = i.Clip != "" ? i.Clip : p.Name + "/" + DateTime.UtcNow.Ticks; o.SetData(Mark, mark);
             Clipboard.SetDataObject(o, true, 20, 50);
