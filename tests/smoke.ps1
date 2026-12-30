@@ -18,7 +18,7 @@ if (-not $Update) {
   $r = Do_ 'status'; $r.Said; Check 'commands: status' ($r.Code -eq 0 -and ($r.Said | ConvertFrom-Json).name -eq 'Smoke')
   Check 'commands: nonsense is refused' ((Do_ 'nonsense').Code -eq 1)
   Do_ 'copy from a script' | Out-Null; Start-Sleep 2; Check 'commands: copy' ((Get-Clipboard) -eq 'from a script')
-  Do_ 'shot' | Out-Null; Start-Sleep 2; Check 'commands: a picture of the screen' ([bool](Get-Clipboard -Format Image -ErrorAction SilentlyContinue) -or [bool](powershell -sta -command "Add-Type -A System.Windows.Forms; [Windows.Forms.Clipboard]::ContainsImage()" | Select-String True))
+  Do_ 'shot' | Out-Null; Start-Sleep 2; Check 'commands: a picture of the screen' ((powershell -NoProfile -STA -Command 'Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::ContainsImage()') -match 'True')
   # The phone page
   $u = 'http://127.0.0.1:47880'; function Code($s) { try { (Invoke-WebRequest @s -SkipHttpErrorCheck -TimeoutSec 10).StatusCode } catch { "$_" } }
   Check 'phone: the page loads' ((Code @{ Uri = $u }) -eq 200)
