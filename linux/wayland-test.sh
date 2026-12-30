@@ -17,7 +17,7 @@ echo "--- sway"; DESKFLIP_ACT="to 200 150;wait 200;to 640 360;wait 200;to 1279 7
 grep -E "motion|button|axis|sym" /tmp/wev.txt | grep -v sym | tail -14
 ok "the pointer went to 200,150" "grep -qE 'x, y: (199|200)\.[0-9]+, (149|150)\.' /tmp/wev.txt"; ok "and to 640,360" "grep -qE 'x, y: (639|640)\.[0-9]+, (359|360)\.' /tmp/wev.txt"; ok "a click arrived" "grep -q 'button: 272' /tmp/wev.txt"; ok "typing arrived, capitals and all" "grep -q \"utf8: 'h'\" /tmp/wev.txt && grep -q \"utf8: 'i'\" /tmp/wev.txt && grep -q \"utf8: '!'\" /tmp/wev.txt"
 echo "--- KWin"; pkill wev; before=$(ls $XDG_RUNTIME_DIR)
-X=$(ls /usr/share/plasma-wayland-protocols/fake-input.xml); wayland-scanner client-header $X /tmp/fake-input.h && wayland-scanner private-code $X /tmp/fake-input.c && gcc -I/tmp -o /tmp/nudge linux/test/nudge.c /tmp/fake-input.c -lwayland-client || echo "FAIL the nudger didn't build"
+X=$(ls /usr/share/plasma-wayland-protocols/fake-input.xml); wayland-scanner client-header $X /tmp/fake-input.h && wayland-scanner private-code $X /tmp/fake-input.c && gcc -I/tmp -o /tmp/nudge linux/test/nudge.c /tmp/fake-input.c -lwayland-client -lm || echo "FAIL the nudger didn't build"
 cat > /tmp/kde.sh <<'C'
 export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; unset SWAYSOCK WAYLAND_DISPLAY
 kwin_wayland --virtual --socket kde-0 --width 1280 --height 720 --output-count 2 --no-lockscreen >/tmp/kwin.log 2>&1 &
