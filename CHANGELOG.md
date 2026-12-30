@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.5.0
+
+- **Linux: show another PC's windows here.** Press Ctrl+Alt+0, or start DeskFlip from the menu, and pick a window from any of your PCs. It opens as a normal window with your desktop's own title bar, and you can type in it, open its menus, move it and resize it. A PC's whole screen works too. No Windows PC is needed.
+- **Linux with KDE Plasma on Wayland: its windows on your other PCs.** Menus and dialogs come along, and a screen scaled to 150% or 200% arrives sharp. Other Wayland desktops can show windows from other PCs, but can't lend their own yet.
+- Closing one of those windows only puts it away. The program stays open on its own PC.
+- On a Wayland desktop without Xwayland, DeskFlip could wait forever at startup. The installer now adds it.
+
 ## 5.4.1
 
 - **Closing another PC's window only puts it away here.** The X, Alt+F4 and Close on the taskbar take it off this screen, and the program stays open on its own PC. To close the program itself, use the X on it in Desk view, or close it on its own PC.

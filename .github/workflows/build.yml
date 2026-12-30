@@ -61,9 +61,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build and test on a real X server
         run: |
-          sudo apt-get update -q; sudo apt-get install -yq mono-mcs mono-runtime libmono-system-drawing4.0-cil libmono-system-security4.0-cil libxtst6 xvfb xclip x11-xserver-utils
+          sudo apt-get update -q; sudo apt-get install -yq mono-mcs mono-runtime libmono-system-drawing4.0-cil libmono-system-security4.0-cil libgdiplus fonts-dejavu-core libxtst6 xvfb xclip x11-xserver-utils openbox xterm xdotool imagemagick
           ./linux/build.sh
           ./linux/test.sh
+          ./linux/view-test.sh
       - name: Package
         run: |
           mkdir DeskFlip-linux; cp out/deskflip.exe linux/install.sh linux/deskflip.service linux/README.md DeskFlip-linux; zip -r DeskFlip-linux.zip DeskFlip-linux; sha256sum DeskFlip-linux.zip

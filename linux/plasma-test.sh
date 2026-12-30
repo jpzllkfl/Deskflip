@@ -22,7 +22,7 @@ on() { local n=$1; shift; su tester -c ". $T/$n.env; cd $T; $*"; }; df() { local
 on a 'O=$(kscreen-doctor -j | grep -oE "Virtual-[0-9]+" | head -1); timeout 10 kscreen-doctor output.$O.scale.1.5; sleep 2; kscreen-doctor -j' | grep -E '"scale"|"width"' | sort | uniq -c
 setup() { on $1 "(printf '$2\n$code\nn\n'; sleep 25) | mono $exe setup" >$T/$1-setup.txt 2>&1 & for i in $(seq 60); do [ -s $T/$1-home/conf/deskflip.ini ] && break; sleep .5; done; sleep 1; pkill -f "deskflip.exe setup"; [ -s $T/$1-home/conf/deskflip.ini ] || { echo "setup $1:"; tail -n 12 $T/$1-setup.txt; }; }
 setup a Alpha; setup b Beta; sed -i 's/^port.*/port = 47911/; s/^peers.*/peers = 127.0.0.1:47912/' $T/a-home/conf/deskflip.ini; sed -i 's/^port.*/port = 47912/' $T/b-home/conf/deskflip.ini
-on a "/tmp/nudge bridge 1280 720" >$T/bridge.txt 2>&1 &
+on a "/tmp/nudge bridge 1920 1080" >$T/bridge.txt 2>&1 &
 on a "QT_QPA_PLATFORM=wayland featherpad --standalone $T/notes.txt" >$T/pad.txt 2>&1 & sleep 4; for n in a b; do on $n "mono $exe run" >$T/$n.txt 2>&1 & done
 for i in $(seq 30); do df a allow Beta >/dev/null; df b allow Alpha >/dev/null; sleep 2; df b status | grep -q "connected  Alpha" && break; done; df a status; df b status; sleep 3
 shot() { DESKFLIP_SHOOT="$T/$1.png 1600 900" ; on b "DESKFLIP_SHOOT='$DESKFLIP_SHOOT' timeout 30 mono $exe selftest"; [ -s $T/$1.png ] && { echo "PICTURE $1"; magick $T/$1.png -resize 50% -quality 60 jpg:- | base64 -w 200 | sed 's/^/@/'; }; }
