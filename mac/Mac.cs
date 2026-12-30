@@ -62,7 +62,7 @@ namespace DeskFlip
             { 0x47, 89 }, { 0x48, 91 }, { 0x49, 92 }, { 0x4A, 78 }, { 0x4B, 86 }, { 0x4C, 87 }, { 0x4D, 88 }, { 0x4E, 69 }, { 0x4F, 83 }, { 0x50, 84 }, { 0x51, 85 }, { 0x52, 82 }, { 0x53, 65 }, { 0x56, 10 }
         }, ext = new Dictionary<int, ushort> { { 0x1C, 76 }, { 0x1D, 62 }, { 0x35, 75 }, { 0x38, 61 }, { 0x47, 115 }, { 0x48, 126 }, { 0x49, 116 }, { 0x4B, 123 }, { 0x4D, 124 }, { 0x4F, 119 }, { 0x50, 125 }, { 0x51, 121 }, { 0x52, 114 }, { 0x53, 117 }, { 0x5B, 55 }, { 0x5C, 54 }, { 0x5D, 110 } };
         public static int Code(ushort scan, bool e) { ushort k; if (!(e ? ext : keys).TryGetValue(scan & 0x7F, out k)) return -1; if (Swap) { if (k == 59) k = 55; else if (k == 62) k = 54; else if (k == 55) k = 59; else if (k == 54) k = 62; } return k; }
-        static ulong Flag(int k) { return k == 56 || k == 60 ? 0x20000UL : k == 59 || k == 62 ? 0x40000UL : k == 58 || k == 61 ? 0x80000UL : k == 55 || k == 54 ? 0x100000UL : 0; }
+        public static ulong Flag(int k) { return k == 56 || k == 60 ? 0x20000UL : k == 59 || k == 62 ? 0x40000UL : k == 58 || k == 61 ? 0x80000UL : k == 55 || k == 54 ? 0x100000UL : 0; }
         static void Post(IntPtr e) { Cg.CGEventPost(0, e); Cg.CFRelease(e); }
 
         public Quartz() { try { where = At(); } catch { } }
@@ -87,7 +87,7 @@ namespace DeskFlip
         public void Wheel(int by, bool across) { lock (down) { if (across) side += by; else wheel += by; int n = across ? side / 40 : wheel / 40; if (n == 0) return; if (across) side -= n * 40; else wheel -= n * 40; IntPtr e = Cg.CGEventCreateScrollWheelEvent2(IntPtr.Zero, 1, 2, across ? 0 : n, across ? -n : 0, 0); Cg.CGEventSetFlags(e, flags); Post(e); } }
         public void LetGo() { lock (down) { flags = 0; foreach (ushort k in down) { IntPtr e = Cg.CGEventCreateKeyboardEvent(IntPtr.Zero, k, false); Cg.CGEventSetFlags(e, 0); Post(e); } down.Clear(); foreach (int b in new List<int>(buttons)) { Point p = At(); Post(Cg.CGEventCreateMouseEvent(IntPtr.Zero, b == 0 ? 2 : b == 1 ? 4 : 26, new Cg.P { X = p.X, Y = p.Y }, b)); } buttons.Clear(); } }
 
-        // ---- clipboard. Text for now, plus pictures arriving here.
+        // ---- clipboard
 
         [DllImport("/usr/lib/libobjc.A.dylib")] static extern IntPtr objc_getClass(string n); [DllImport("/usr/lib/libobjc.A.dylib")] static extern IntPtr sel_registerName(string n); [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern IntPtr Msg0(IntPtr o, IntPtr s); [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern IntPtr Msg1(IntPtr o, IntPtr s, IntPtr a); [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern IntPtr MsgS(IntPtr o, IntPtr s, [MarshalAs(UnmanagedType.LPUTF8Str)] string a);
         [DllImport("/usr/lib/libSystem.dylib")] static extern IntPtr dlopen(string p, int f); static readonly IntPtr kit = dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", 2);
@@ -98,9 +98,27 @@ namespace DeskFlip
         static ProcessStartInfo Pb(string exe) { ProcessStartInfo i = new ProcessStartInfo(exe); i.UseShellExecute = false; i.Environment["LANG"] = "en_US.UTF-8"; i.Environment["LC_ALL"] = "en_US.UTF-8"; return i; }
         public string GetText() { ProcessStartInfo i = Pb("/usr/bin/pbpaste"); i.RedirectStandardOutput = true; i.StandardOutputEncoding = utf; using (Process p = Process.Start(i)) { string s = p.StandardOutput.ReadToEnd(); p.WaitForExit(3000); return s; } }
         public bool PutText(string s) { ProcessStartInfo i = Pb("/usr/bin/pbcopy"); i.RedirectStandardInput = true; using (Process p = Process.Start(i)) { byte[] b = utf.GetBytes(s); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.Close(); p.WaitForExit(3000); return p.ExitCode == 0; } }
-        public byte[] GetPng() { return null; } public string[] GetFiles() { return null; }
+        [DllImport("/usr/lib/libobjc.A.dylib")] static extern IntPtr objc_autoreleasePoolPush(); [DllImport("/usr/lib/libobjc.A.dylib")] static extern void objc_autoreleasePoolPop(IntPtr p);
+        static IntPtr Ns(string s) { return MsgS(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), s); }
+        static byte[] Bytes(string type) { IntPtr d = Msg1(Board(), sel_registerName("dataForType:"), Ns(type)); if (d == IntPtr.Zero) return null; long n = (long)Msg0(d, sel_registerName("length")); if (n <= 0 || n > 200 << 20) return null; byte[] b = new byte[n]; Marshal.Copy(Msg0(d, sel_registerName("bytes")), b, 0, (int)n); return b; }
+        // Some programs only offer a picture as TIFF, which sips turns into PNG.
+        public byte[] GetPng()
+        {
+            IntPtr pool = objc_autoreleasePoolPush(); try { byte[] b = Bytes("public.png"); if (b != null) return b; b = Bytes("public.tiff"); if (b == null) return null; string f = Path.Combine(Path.GetTempPath(), "deskflip-" + Guid.NewGuid().ToString("N")); try { File.WriteAllBytes(f + ".tiff", b); Program.Private(f + ".tiff"); return Sh.Try("/usr/bin/sips", "-s format png \"" + f + ".tiff\" --out \"" + f + ".png\"") != null && File.Exists(f + ".png") ? File.ReadAllBytes(f + ".png") : null; } finally { File.Delete(f + ".tiff"); File.Delete(f + ".png"); } }
+            finally { objc_autoreleasePoolPop(pool); }
+        }
+        public string[] GetFiles()
+        {
+            IntPtr pool = objc_autoreleasePoolPush(); try { IntPtr a = Msg1(Board(), sel_registerName("propertyListForType:"), Ns("NSFilenamesPboardType")); if (a == IntPtr.Zero) return null; long n = (long)Msg0(a, sel_registerName("count")); List<string> l = new List<string>(); for (long i = 0; i < n && i < 5000; i++) { string p = Marshal.PtrToStringUTF8(Msg0(Msg1(a, sel_registerName("objectAtIndex:"), (IntPtr)i), sel_registerName("UTF8String"))); if (File.Exists(p) || Directory.Exists(p)) l.Add(p); } return l.Count == 0 ? null : l.ToArray(); }
+            finally { objc_autoreleasePoolPop(pool); }
+        }
         public bool PutPng(byte[] b) { string f = Path.Combine(Path.GetTempPath(), "deskflip-clip.png"); File.WriteAllBytes(f, b); Program.Private(f); return Script("set the clipboard to (read (POSIX file \"" + f + "\") as «class PNGf»)"); }
-        public bool PutFiles(string[] f) { return f.Length > 0 && Script("set the clipboard to (POSIX file \"" + f[0].Replace("\\", "\\\\").Replace("\"", "\\\"") + "\")"); }
+        [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern IntPtr Msg2(IntPtr o, IntPtr s, IntPtr a, IntPtr b);
+        public bool PutFiles(string[] f)
+        {
+            IntPtr pool = objc_autoreleasePoolPush(); try { IntPtr l = Msg0(objc_getClass("NSMutableArray"), sel_registerName("array")), t = Ns("NSFilenamesPboardType"); foreach (string p in f) Msg1(l, sel_registerName("addObject:"), Ns(p)); IntPtr ts = Msg1(objc_getClass("NSArray"), sel_registerName("arrayWithObject:"), t); Msg2(Board(), sel_registerName("declareTypes:owner:"), ts, IntPtr.Zero); return f.Length > 0 && ((long)Msg2(Board(), sel_registerName("setPropertyList:forType:"), l, t) & 0xFF) != 0; }
+            finally { objc_autoreleasePoolPop(pool); }
+        }
         static bool Script(string s) { return Sh.Try("/usr/bin/osascript", "-", s) != null; }
 
         public void Say(string t, string d) { Script("display notification \"" + Q(d) + "\" with title \"" + Q(t) + "\""); } static string Q(string s) { return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " "); }
@@ -111,9 +129,57 @@ namespace DeskFlip
         public string Macs() { List<string> l = new List<string>(); foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) if (n.Name.StartsWith("en") && n.OperationalStatus == OperationalStatus.Up) { string m = n.GetPhysicalAddress().ToString(); if (m.Length == 12) l.Add(m); } return string.Join(",", l.ToArray()); }
     }
 
+    // This Mac's own keyboard and mouse. macOS shows us every event first, and we keep the ones meant for another PC.
+    class Tap : IWatch
+    {
+        const string AS = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", CF = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"; delegate IntPtr Back(IntPtr proxy, uint type, IntPtr e, IntPtr info);
+        [DllImport(AS)] static extern IntPtr CGEventTapCreate(uint tap, uint place, uint options, ulong mask, Back f, IntPtr info); [DllImport(AS)] static extern void CGEventTapEnable(IntPtr t, [MarshalAs(UnmanagedType.I1)] bool on); [DllImport(AS)] static extern long CGEventGetIntegerValueField(IntPtr e, int f); [DllImport(AS)] static extern ulong CGEventGetFlags(IntPtr e); [DllImport(AS)] static extern int CGAssociateMouseAndMouseCursorPosition(int on);
+        [DllImport(CF)] static extern IntPtr CFMachPortCreateRunLoopSource(IntPtr a, IntPtr p, long o); [DllImport(CF)] static extern IntPtr CFRunLoopGetCurrent(); [DllImport(CF)] static extern void CFRunLoopAddSource(IntPtr l, IntPtr s, IntPtr mode); [DllImport(CF)] static extern void CFRunLoopRun(); [DllImport(CF)] static extern IntPtr CFStringCreateWithCString(IntPtr a, [MarshalAs(UnmanagedType.LPUTF8Str)] string s, uint enc);
+        static Back keep; IHands to; IntPtr tap; volatile bool have; Point last; int held; readonly HashSet<int> mods = new HashSet<int>(); static readonly Dictionary<int, int> scans = Scans();
+        // Quartz.Code backwards, Ctrl and Command swap included. Extended keys are marked with 256.
+        static Dictionary<int, int> Scans() { Dictionary<int, int> d = new Dictionary<int, int>(); for (int e = 0; e < 2; e++) for (int s = 1; s < 0x60; s++) { int k = Quartz.Code((ushort)s, e == 1); if (k >= 0 && !d.ContainsKey(k)) d[k] = s | e << 8; } return d; }
+        public bool Start(IHands h)
+        {
+            to = h; keep = On; ManualResetEvent up = new ManualResetEvent(false); Thread t = new Thread(delegate()
+            {
+                tap = CGEventTapCreate(0, 0, 0, 0x0E401CFEUL, keep, IntPtr.Zero); up.Set(); if (tap == IntPtr.Zero) return; IntPtr s = CFMachPortCreateRunLoopSource(IntPtr.Zero, tap, 0); CFRunLoopAddSource(CFRunLoopGetCurrent(), s, CFStringCreateWithCString(IntPtr.Zero, "kCFRunLoopDefaultMode", 0x08000100)); CGEventTapEnable(tap, true); CFRunLoopRun();
+            }); t.IsBackground = true; t.Name = "hands"; t.Start(); up.WaitOne(5000); return tap != IntPtr.Zero;
+        }
+        public void Grab(bool on) { if (on == have) return; lock (mods) mods.Clear(); have = on; CGAssociateMouseAndMouseCursorPosition(on ? 0 : 1); }
+        IntPtr On(IntPtr proxy, uint type, IntPtr e, IntPtr info)
+        {
+            try { return Eat(type, e) ? IntPtr.Zero : e; } catch (Exception x) { Log.Write("Keyboard: " + x.Message); return e; }
+        }
+        bool Eat(uint type, IntPtr e)
+        {
+            if (type > 40) { CGEventTapEnable(tap, true); return false; }      // macOS switches a slow listener off; carry on
+            if (type == 5 || type == 6 || type == 7 || type == 27)
+            {
+                if (have) { to.Away((int)CGEventGetIntegerValueField(e, 4), (int)CGEventGetIntegerValueField(e, 5)); return true; } Cg.P q = Cg.CGEventGetLocation(e); Point p = new Point((int)q.X, (int)q.Y), was = last; last = p; return to.Moved(was, p, held > 0);
+            }
+            if (type <= 4 || type == 25 || type == 26)
+            {
+                bool down = type == 1 || type == 3 || type == 25; if (!have) { held = Math.Max(0, held + (down ? 1 : -1)); return false; } int b = (int)CGEventGetIntegerValueField(e, 3); uint f = type <= 2 ? 2u : type <= 4 ? 8u : b == 2 ? 32u : 128u; to.Button(down ? f : f * 2, b == 4 ? 2u : b == 3 ? 1u : 0); return true;
+            }
+            if (type == 22) { if (!have) return false; int y = (int)CGEventGetIntegerValueField(e, 96), x = (int)CGEventGetIntegerValueField(e, 97); if (y != 0) to.Wheel(y * 12, false); if (x != 0) to.Wheel(-x * 12, true); return true; }
+            int k = (int)CGEventGetIntegerValueField(e, 9), s; if (!scans.TryGetValue(k, out s)) return have; bool ext = s > 255; s &= 255; ulong m = CGEventGetFlags(e);
+            if (type == 12)
+            {
+                if (!have) return false; ulong flag = Quartz.Flag(k); if (k == 57) { to.Key(0x14, (ushort)s, false, false); to.Key(0x14, (ushort)s, false, true); return true; } bool on; lock (mods) { on = (m & flag) != 0 && !mods.Contains(k); if (on) mods.Add(k); else if (!mods.Remove(k)) return true; } to.Key(Keys_.Vk(s, ext), (ushort)s, ext, !on); return true;
+            }
+            bool up = type == 11; int hot = (m & 0xC0000) == 0xC0000 && (m & 0x120000) == 0 ? LiteEngine.HotOf(s, ext) : -1; if (hot >= 0) { if (!up) to.Hot(hot); return true; }
+            if (!have) return false; to.Key(Keys_.Vk(s, ext), (ushort)s, ext, up); return true;
+        }
+    }
+
     static partial class Program
     {
-        const string OsName = "Mac", StartIt = "launchctl load -w ~/Library/LaunchAgents/deskflip.plist"; static IDesktop one; public static IDesktop Desktop() { return one ?? (one = new Quartz()); } public static void Ready(Config c) { Quartz.Swap = c.CtrlIsCmd; }
+        class Ears : IHands
+        {
+            public readonly List<string> L = new List<string>(); public bool Moved(Point a, Point b, bool h) { return false; } void Add(string s) { lock (L) L.Add(s); } public void Away(int x, int y) { Add("m " + x + " " + y); } public void Key(ushort v, ushort s, bool e, bool up) { Add("k " + v + " " + s + (e ? "e" : "") + (up ? " up" : " down")); } public void Button(uint f, uint d) { Add("b " + f); } public void Wheel(int by, bool a) { Add("w " + by); } public void Hot(int c) { Add("hot " + c); }
+            public bool Has(string s) { lock (L) return L.Contains(s); } public override string ToString() { lock (L) return string.Join(", ", L.ToArray()); }
+        }
+        const string OsName = "Mac", StartIt = "launchctl load -w ~/Library/LaunchAgents/deskflip.plist"; static IDesktop one; public static IWatch Watch() { return new Tap(); } public static IDesktop Desktop() { return one ?? (one = new Quartz()); } public static void Ready(Config c) { Quartz.Swap = c.CtrlIsCmd; }
         static int SelfTest()
         {
             int bad = 0; Action<string, bool> t = delegate(string n, bool ok) { Console.WriteLine((ok ? "ok   " : "FAIL ") + n); if (!ok) bad++; }; Quartz q = (Quartz)Desktop();
@@ -122,6 +188,16 @@ namespace DeskFlip
             q.PutText("héllo from the Mac"); t("clipboard changes are noticed", q.ClipChanged()); t("and not twice", !q.ClipChanged()); t("clipboard text", q.GetText() == "héllo from the Mac");
             List<Mon> l = q.Monitors.List(); foreach (Mon m in l) Console.WriteLine("     monitor " + m.Serial + " " + m.Bounds); t("screens are found", l.Count > 0);
             Console.WriteLine("     may use the keyboard and mouse: " + (q.Trouble == "")); q.MoveTo(200, 150); Thread.Sleep(300); Point p = q.At(); Console.WriteLine("     pointer " + p); if (q.Trouble == "") { t("the pointer moves", p == new Point(200, 150)); q.MoveTo(-500, 99999); Thread.Sleep(300); p = q.At(); t("and stays on the screen", p.X >= 0 && l.Exists(delegate(Mon m) { return m.Bounds.Contains(p); })); }
+            // What's copied here, as another PC would get it.
+            t("where the keys are", KeyCheck.Ok()); string dir = Path.Combine(Path.GetTempPath(), "deskflip-test " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); string one = Path.Combine(dir, "héllo one.txt"), two = Path.Combine(dir, "two.bin"); File.WriteAllText(one, "1"); File.WriteAllText(two, "2");
+            t("files are put on the clipboard", q.PutFiles(new string[] { one, two })); string[] got = q.GetFiles(); t("and read back, all of them", got != null && got.Length == 2 && got[0].Normalize() == one.Normalize() && got[1] == two); t("and Finder's own way of saying it", (Sh.Try("/usr/bin/osascript", "-", "return (the clipboard as «class furl») as text") ?? "").Contains("one.txt"));
+            byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="); q.PutPng(png); byte[] pic = q.GetPng(); t("pictures too", pic != null && pic.Length > 40 && pic[1] == 'P' && pic[2] == 'N'); Directory.Delete(dir, true);
+            if (q.Trouble == "")
+            {
+                Ears ears = new Ears(); Tap w = new Tap(); t("this keyboard can be watched", w.Start(ears)); w.Grab(true); Thread.Sleep(300); q.Key(0, 0x23, false, false); q.Key(0, 0x23, false, true); q.Key(0, 0x4B, true, false); q.Key(0, 0x4B, true, true); q.Button(2, 0); q.Button(4, 0); q.Wheel(120, false); q.Key(0, 0x1D, false, false); q.Key(0, 0x2E, false, false); q.Key(0, 0x2E, false, true); q.Key(0, 0x1D, false, true); Thread.Sleep(600); Console.WriteLine("     heard " + ears);
+                t("keys go to the other PC", ears.Has("k 72 35 down") && ears.Has("k 72 35 up")); t("arrows too", ears.Has("k 37 75e down")); t("clicks and scrolling", ears.Has("b 2") && ears.Has("b 4") && ears.ToString().Contains("w ")); t("Command arrives as Ctrl", ears.Has("k 162 29 down") && ears.Has("k 67 46 down") && ears.Has("k 162 29 up"));
+                w.Grab(false); lock (ears.L) ears.L.Clear(); q.Key(0, 0x23, false, false); q.Key(0, 0x23, false, true); q.Key(0, 0x5B, true, false); q.Key(0, 0x38, false, false); q.Key(0, 0x03, false, false); q.Key(0, 0x03, false, true); q.Key(0, 0x38, false, true); q.Key(0, 0x5B, true, true); Thread.Sleep(600); Console.WriteLine("     heard " + ears); t("nothing once it's back here, but the shortcut", ears.L.Count == 1 && ears.Has("hot 2"));
+            }
             return bad;
         }
     }

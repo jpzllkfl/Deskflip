@@ -4,7 +4,8 @@ set -e; cd "$(dirname "$0")/.."; T=$(mktemp -d); trap 'pkill -f "out/deskflip.ex
 (Xvfb :91 -screen 0 800x600x24 >/dev/null 2>&1 &); (Xvfb :92 -screen 0 800x600x24 >/dev/null 2>&1 &); sleep 2
 a() { HOME=$T/a DISPLAY=:91 DESKFLIP_DIR=$T/a/c mono $exe "$@"; }; b() { HOME=$T/b DISPLAY=:92 DESKFLIP_DIR=$T/b/c mono $exe "$@"; }
 mkdir -p $T/a $T/b
-setup() { (printf "$2\n$code\n"; sleep 30) | $1 setup >$T/setup.txt 2>&1 & for i in $(seq 60); do [ -s $T/$1/c/deskflip.ini ] && break; sleep .5; done; sleep 1; pkill -f "deskflip.exe setup" || true; }
+setup() { (printf "$2\n$code\nn\n"; sleep 30) | $1 setup >$T/setup.txt 2>&1 & for i in $(seq 60); do [ -s $T/$1/c/deskflip.ini ] && break; sleep .5; done; sleep 1; pkill -f "deskflip.exe setup" || true; }
+a selftest || { echo 'FAIL self-test'; exit 1; }
 setup a Alpha; setup b Beta
 sed -i 's/^port.*/port = 47901/; s/^peers.*/peers = 127.0.0.1:47902/' $T/a/c/deskflip.ini; sed -i 's/^port.*/port = 47902/' $T/b/c/deskflip.ini
 [ "$(stat -c %a $T/a/c/deskflip.ini)" = 600 ] || { echo "FAIL settings are readable by others"; exit 1; }

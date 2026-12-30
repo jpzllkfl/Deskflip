@@ -84,6 +84,7 @@ namespace DeskFlip
         public bool PutFiles(string[] f) { StringBuilder b = new StringBuilder(); foreach (string p in f) b.Append(new Uri("file://" + Uri.EscapeUriString(p).Replace("#", "%23").Replace("?", "%3F")).AbsoluteUri).Append("\r\n"); return Put(Encoding.UTF8.GetBytes(b.ToString()), " -t text/uri-list"); }
         // Windows' extended keys, by their second byte, and where Linux keeps them.
         static readonly Dictionary<int, int> ext = new Dictionary<int, int> { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x37, 99 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5B, 125 }, { 0x5C, 126 }, { 0x5D, 127 }, { 0x20, 113 }, { 0x2E, 114 }, { 0x30, 115 }, { 0x22, 164 }, { 0x19, 163 }, { 0x10, 165 }, { 0x24, 166 }, { 0x45, 69 } };
+        public static Dictionary<int, int> Back() { Dictionary<int, int> b = new Dictionary<int, int>(); foreach (KeyValuePair<int, int> k in ext) b[k.Value] = k.Key; return b; }
         public static int Code(ushort vk, ushort scan, bool e) { if (vk == 0x13) return 119 + 8; int k; if (e) return ext.TryGetValue(scan & 0x7F, out k) ? k + 8 : 0; return scan > 0 && scan <= 0x58 ? scan + 8 : 0; }
         public void Key(ushort vk, ushort scan, bool e, bool up) { int k = Code(vk, scan, e); if (k == 0) return; lock (keys) { if (up ? !keys.Remove(k) : !keys.Add(k)) return; XTestFakeKeyEvent(d, (uint)k, !up, UIntPtr.Zero); XFlush(d); } }
         public void Locks(byte want) { uint s; if (XkbGetIndicatorState(d, 0x100, out s) != 0) return; lock (keys) { if (((s & 1) != 0) != ((want & 1) != 0)) Tap(58 + 8); if (((s & 2) != 0) != ((want & 2) != 0)) Tap(69 + 8); XFlush(d); } }
@@ -96,9 +97,66 @@ namespace DeskFlip
         public void LetGo() { if (d == IntPtr.Zero) return; lock (keys) { foreach (int k in keys) XTestFakeKeyEvent(d, (uint)k, false, UIntPtr.Zero); foreach (int b in buttons) XTestFakeButtonEvent(d, (uint)b, false, UIntPtr.Zero); keys.Clear(); buttons.Clear(); XFlush(d); } }
     }
 
+    // This PC's own keyboard and mouse. Left alone until the pointer goes to another PC; then X gives everything to us.
+    class X11Watch : IWatch
+    {
+        const string X = "libX11.so.6"; [DllImport(X)] static extern IntPtr XOpenDisplay(string n); [DllImport(X)] static extern IntPtr XDefaultRootWindow(IntPtr d); [DllImport(X)] static extern int XFlush(IntPtr d); [DllImport(X)] static extern int XSync(IntPtr d, bool drop); [DllImport(X)] static extern int XPending(IntPtr d); [DllImport(X)] static extern int XNextEvent(IntPtr d, IntPtr e); [DllImport(X)] static extern int XConnectionNumber(IntPtr d);
+        [DllImport(X)] static extern int XQueryPointer(IntPtr d, IntPtr w, out IntPtr r, out IntPtr c, out int rx, out int ry, out int wx, out int wy, out uint mask); [DllImport(X)] static extern int XWarpPointer(IntPtr d, IntPtr s, IntPtr t, int sx, int sy, uint sw, uint sh, int x, int y);
+        [DllImport(X)] static extern int XGrabPointer(IntPtr d, IntPtr w, bool own, uint mask, int pm, int km, IntPtr into, IntPtr cursor, UIntPtr t); [DllImport(X)] static extern int XUngrabPointer(IntPtr d, UIntPtr t); [DllImport(X)] static extern int XGrabKeyboard(IntPtr d, IntPtr w, bool own, int pm, int km, UIntPtr t); [DllImport(X)] static extern int XUngrabKeyboard(IntPtr d, UIntPtr t); [DllImport(X)] static extern int XGrabKey(IntPtr d, int k, uint mods, IntPtr w, bool own, int pm, int km);
+        [DllImport(X)] static extern IntPtr XCreateBitmapFromData(IntPtr d, IntPtr w, byte[] b, uint x, uint y); [DllImport(X)] static extern IntPtr XCreatePixmapCursor(IntPtr d, IntPtr s, IntPtr m, byte[] f, byte[] b, uint x, uint y); [DllImport(X)] static extern int XkbSetDetectableAutoRepeat(IntPtr d, bool on, out bool ok); [DllImport(X)] static extern int XDefaultScreen(IntPtr d); [DllImport(X)] static extern int XDisplayWidth(IntPtr d, int s); [DllImport(X)] static extern int XDisplayHeight(IntPtr d, int s);
+        delegate int OnErr(IntPtr d, IntPtr e); static OnErr keep; [DllImport(X)] static extern IntPtr XSetErrorHandler(OnErr h);
+        IntPtr d, root, none; IHands to; volatile bool want; bool have; int cx, cy, mx, my, tries;
+        public bool Start(IHands h)
+        {
+            if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland") return false; to = h; keep = delegate { return 0; }; XSetErrorHandler(keep); d = XOpenDisplay(null); if (d == IntPtr.Zero) return false; root = XDefaultRootWindow(d); IntPtr b = XCreateBitmapFromData(d, root, new byte[8], 8, 8); none = XCreatePixmapCursor(d, b, b, new byte[16], new byte[16], 0, 0); bool ok; XkbSetDetectableAutoRepeat(d, true, out ok);
+            // Ctrl+Alt and a key, whatever Caps Lock and Num Lock are doing.
+            for (int k = 9; k < 128; k++) { int scan; bool ext; if (Scan(k, out scan, out ext) && LiteEngine.HotOf(scan, ext) >= 0) foreach (uint more in new uint[] { 0, 2, 16, 18 }) XGrabKey(d, k, 12 | more, root, false, 1, 1); } XSync(d, false);
+            Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "hands"; t.Start(); return true;
+        }
+        public void Grab(bool on) { want = on; }
+        static readonly Dictionary<int, int> back = X11.Back();
+        // X's number for a key is the kernel's plus eight, and the kernel follows the old PC keyboard up to F12.
+        public static bool Scan(int k, out int scan, out bool ext) { scan = k - 8; ext = false; if (scan >= 1 && scan <= 0x58) return true; ext = true; return back.TryGetValue(k - 8, out scan); }
+        void Loop()
+        {
+            IntPtr e = Marshal.AllocHGlobal(400); Point last = Point.Empty; bool first = true;
+            while (true)
+            {
+                try
+                {
+                    if (want != have) Take(want);
+                    while (XPending(d) > 0) { XNextEvent(d, e); On(e); }
+                    if (!have) { IntPtr r, c; int x, y, a, b; uint m; XQueryPointer(d, root, out r, out c, out x, out y, out a, out b, out m); Point p = new Point(x, y); if (!first) to.Moved(last, p, (m & 0x700) != 0); last = p; first = false; } else if (mx != 0 || my != 0) { to.Away(mx, my); mx = my = 0; }
+                    Thread.Sleep(have ? 2 : 8);
+                }
+                catch (Exception x) { Log.Write("Keyboard: " + x.Message); Thread.Sleep(500); }
+            }
+        }
+        void Take(bool on)
+        {
+            if (!on) { XUngrabKeyboard(d, UIntPtr.Zero); XUngrabPointer(d, UIntPtr.Zero); XSync(d, false); have = false; tries = 0; return; }
+            int s = XDefaultScreen(d); cx = XDisplayWidth(d, s) / 2; cy = XDisplayHeight(d, s) / 2; int a = XGrabPointer(d, root, false, 0x4C, 1, 1, IntPtr.Zero, none, UIntPtr.Zero), b = XGrabKeyboard(d, root, false, 1, 1, UIntPtr.Zero);
+            if (a != 0 || b != 0) { XUngrabKeyboard(d, UIntPtr.Zero); XUngrabPointer(d, UIntPtr.Zero); if (tries++ % 100 == 0) Log.Write("Another program is holding the keyboard or mouse"); Thread.Sleep(20); return; }
+            XWarpPointer(d, IntPtr.Zero, root, 0, 0, 0, 0, cx, cy); XSync(d, false); have = true; mx = my = 0; skip = true;
+        }
+        bool skip;
+        void On(IntPtr e)
+        {
+            int type = Marshal.ReadInt32(e); if (type < 2 || type > 6) return; int x = Marshal.ReadInt32(e, 72), y = Marshal.ReadInt32(e, 76), state = Marshal.ReadInt32(e, 80), code = Marshal.ReadInt32(e, 84);
+            if (type == 6) { if (!have) return; if (x == cx && y == cy) { skip = false; return; } if (!skip) { mx += x - cx; my += y - cy; } XWarpPointer(d, IntPtr.Zero, root, 0, 0, 0, 0, cx, cy); XFlush(d); return; }
+            if (type == 2 || type == 3)
+            {
+                int scan; bool ext; if (!Scan(code, out scan, out ext)) return; bool up = type == 3; int hot = (state & 12) == 12 && (state & 65) == 0 ? LiteEngine.HotOf(scan, ext) : -1; if (hot >= 0) { if (!up) to.Hot(hot); return; }
+                if (have) { if (mx != 0 || my != 0) { to.Away(mx, my); mx = my = 0; } to.Key(Keys_.Vk(scan, ext), (ushort)scan, ext, up); } return;
+            }
+            if (!have) return; if (mx != 0 || my != 0) { to.Away(mx, my); mx = my = 0; } bool down = type == 4;
+            if (code >= 4 && code <= 7) { if (down) to.Wheel(code == 4 || code == 7 ? 120 : -120, code > 5); return; } uint f = code == 1 ? 2u : code == 3 ? 8u : code == 2 ? 32u : 128u; to.Button(down ? f : f * 2, code == 9 ? 2u : code == 8 ? 1u : 0);
+        }
+    }
+
     static partial class Program
     {
-        const string OsName = "Linux", StartIt = "systemctl --user enable --now deskflip"; static IDesktop one; public static IDesktop Desktop() { return one ?? (one = new X11()); } public static void Ready(Config c) { }
-        static int SelfTest() { X11 x = (X11)Desktop(); if (!x.Input) { Console.WriteLine(x.Trouble); return 1; } x.MoveTo(123, 77); Thread.Sleep(100); Console.WriteLine("pointer " + x.At()); return x.At() == new Point(123, 77) ? 0 : 1; }
+        const string OsName = "Linux", StartIt = "systemctl --user enable --now deskflip"; static IDesktop one; public static IWatch Watch() { return new X11Watch(); } public static IDesktop Desktop() { return one ?? (one = new X11()); } public static void Ready(Config c) { }
+        static int SelfTest() { if (!KeyCheck.Ok()) { Console.WriteLine("The key table is wrong"); return 1; } X11 x = (X11)Desktop(); if (!x.Input) { Console.WriteLine(x.Trouble); return 1; } x.MoveTo(123, 77); Thread.Sleep(100); Console.WriteLine("pointer " + x.At()); return x.At() == new Point(123, 77) ? 0 : 1; }
     }
 }

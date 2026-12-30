@@ -6,5 +6,5 @@
     <PublishSingleFile>true</PublishSingleFile><SelfContained>true</SelfContained><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile><InvariantGlobalization>true</InvariantGlobalization><DebugType>none</DebugType><GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <NoWarn>SYSLIB0021;SYSLIB0023;SYSLIB0041;SYSLIB0013;CS0649;CS0219;CA1416</NoWarn>
   </PropertyGroup>
-  <ItemGroup><Compile Include="Mac.cs;../out/Lite.cs;../src/Layout.cs;../src/Rules.cs;../src/Config.cs;../src/Link.cs;../src/Trust.cs;../src/Tail.cs;../src/Monitors.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="Mac.cs;../out/Lite.cs;../lite/Host.cs;../src/Layout.cs;../src/Rules.cs;../src/Config.cs;../src/Link.cs;../src/Trust.cs;../src/Tail.cs;../src/Monitors.cs" /></ItemGroup>
 </Project>
