@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.4.0
+
+- **Linux on Wayland**, including CachyOS and other Arch-based systems, with KDE Plasma, GNOME, Hyprland and others. Switching monitors, typing and pointing on it from another PC, using its keyboard for the others, and copying text, pictures and files.
+- `deskflip selftest` on Linux says what works and what's missing.
+
 ## 5.3.0
 
 - **Much faster over the internet**, above all with a big or ultrawide screen from another PC. A drag, a scroll or a video now goes as video from the first moment, only what moved is redrawn, and the screen is copied by the graphics card. DeskFlip also no longer takes distance for a slow connection.

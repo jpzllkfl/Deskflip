@@ -1,6 +1,6 @@
 # Roadmap
 
-What's left after 5.2. Everything here is free to do: nothing on it needs a paid certificate or account.
+What's left after 5.4. Everything here is free to do: nothing on it needs a paid certificate or account.
 
 ## First: real desks
 
@@ -16,7 +16,7 @@ Everything is tested by machines: Windows, Linux and Mac on GitHub, and a simula
 | What | Why | Size |
 |---|---|---|
 | Windows from another PC, shown on Linux or a Mac | It works in the other direction today | L |
-| Linux on Wayland | [lan-mouse](https://github.com/feschber/lan-mouse) shows it can be done on GNOME and KDE Plasma through their input portals | M |
+| Showing a Linux PC's windows from Wayland | On X11 it works today. On Wayland each desktop needs its own way of taking the picture | M |
 | A settings window on Linux and Mac | They use commands and a settings file today | M |
 | Controller vibration | The driver reports it. It has to travel back | S |
 | Webcam on Windows 10 | Windows 11 added what this uses. Windows 10 would need an older kind of camera filter | M |
