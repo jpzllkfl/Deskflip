@@ -16,10 +16,10 @@ static const struct wl_registry_listener l = { add, gone };
 /* nudge bridge w h: carries what DeskFlip types and points through the kernel into a KWin that has no input devices of its own. */
 static int bridge(struct wl_display *d, int w, int h)
 {
-    struct pollfd p[64]; int n = 0, seen[256] = { 0 }, ax = 0, ay = 0, put = 0;
+    struct pollfd p[64]; int n = 0, seen[256] = { 0 }, num[64], ax = 0, ay = 0, put = 0;
     for (int turn = 0; ; turn++)
     {
-        if (turn % 20 == 0) for (int i = 0; i < 256 && n < 64; i++) if (!seen[i]) { char f[64], q[128] = ""; snprintf(f, 64, "/dev/input/event%d", i); int k = open(f, O_RDONLY | O_NONBLOCK); if (k < 0) continue; seen[i] = 1; ioctl(k, EVIOCGNAME(127), q); if (strncmp(q, "DeskFlip ", 9)) { close(k); continue; } printf("bridging %s\n", q); fflush(stdout); p[n].fd = k; p[n++].events = POLLIN; }
+        if (turn % 20 == 0) for (int i = 0; i < 256 && n < 64; i++) if (!seen[i]) { char f[64], q[128] = ""; snprintf(f, 64, "/dev/input/event%d", i); int k = open(f, O_RDONLY | O_NONBLOCK); if (k < 0) continue; seen[i] = 1; ioctl(k, EVIOCGNAME(127), q); if (strncmp(q, "DeskFlip ", 9)) { close(k); continue; } printf("bridging %s\n", q); fflush(stdout); num[n] = i; p[n].fd = k; p[n++].events = POLLIN; }
         poll(p, n, 50); struct input_event e;
         for (int i = 0; i < n; i++) while (read(p[i].fd, &e, sizeof e) == sizeof e)
         {
@@ -27,6 +27,7 @@ static int bridge(struct wl_display *d, int w, int h)
             if (e.type == EV_KEY && e.value < 2) { if (e.code >= 0x110 && e.code < 0x120) org_kde_kwin_fake_input_button(in, e.code, e.value); else org_kde_kwin_fake_input_keyboard_key(in, e.code, e.value); }
             if (e.type == EV_REL && e.code == REL_WHEEL) org_kde_kwin_fake_input_axis(in, 0, wl_fixed_from_int(-15 * e.value));
         }
+        for (int i = 0; i < n; i++) if (p[i].revents & (POLLERR | POLLHUP)) { close(p[i].fd); seen[num[i]] = 0; n--; p[i] = p[n]; num[i] = num[n]; i--; }      /* gone: the number may be used again */
         if (wl_display_roundtrip(d) < 0) return 1;
     }
 }
