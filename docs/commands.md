@@ -20,6 +20,9 @@ It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be
 | `copy some text` | Puts text on the clipboard | Yes |
 | `open https://example.com on Work` | Opens a web address on a PC | No |
 | `mic Work`, `mic off` | Lends that PC this one's microphone | No |
+| `camera Work`, `camera off` | Lends that PC this one's webcam | No |
+| `pad Work`, `pad off` | Lends that PC this one's game controller | No |
+| `notifications` | Opens the list of notifications | No |
 | `listen` | Waits for something said, like Ctrl+Alt+Space | No |
 | `restart`, `off` | Every PC, or one. Programs with unsaved work can still stop it | No |
 | `desk`, `find`, `history`, `shot` | Opens Desk view, file search or clipboard history, or copies the screen | No |

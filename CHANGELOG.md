@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.2.0
+
+- **Use one PC's webcam on another.** Turn on **Camera** on a PC's page, and programs there can pick **DeskFlip Camera**. The webcam only switches on while a program is using it. That PC needs Windows 11, and no driver.
+- **Use a game controller on another PC.** Turn on **Controller** on its page. That PC needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver.
+- **Notifications from every PC** in one list, with `Ctrl+Alt+N`. A card appears when one arrives from a PC you can't see. It's off until you turn it on in Settings, on each PC you want to hear from.
+- **The phone page is now an app** you can add to an iPhone, iPad or Android home screen. It has a touchpad and keyboard, and you can tap straight on the PC's screen. Both are off until you turn them on, and typing works only over Tailscale, where nobody can listen in.
+- **A Linux PC or a Mac can be the one with the keyboard**, with the same shortcuts.
+- **Linux and Mac windows on your Windows PCs**, from Desk view, and their whole screens too.
+- **Pictures and files copied on a Mac** reach the other PCs.
+- **Linux updates itself.** On a Mac, run `deskflip update`.
+- Linux PCs and Macs signed in to your Tailscale account are found by themselves, as Windows PCs are.
+
 ## 5.1.0
 
 - **Video from another PC plays smoothly.** When part of a window or screen keeps changing, that part is sent as H.264 video. It turns back into an exact picture as soon as it stops.

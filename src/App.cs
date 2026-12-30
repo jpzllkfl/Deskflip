@@ -104,6 +104,7 @@ namespace DeskFlip
 
         public static int Uninstall()
         {
+            Stage.Unregister();
             if (Secure.Installed) Secure.Disable(); Config.GiveBack();
             Run("netsh", "advfirewall firewall delete rule name=\"DeskFlip\"");
             return Run("schtasks", "/Delete /TN " + Task + " /F");

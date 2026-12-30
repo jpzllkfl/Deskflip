@@ -17,12 +17,13 @@
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
 - **Moves files between PCs.** Drag them across and drop them on a folder, or on a PC in the dock.
 - **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
-- **Plays another PC's sound here**, if you want it to, and lends it the microphone you're wearing.
+- **Plays another PC's sound here**, if you want it to, and lends it your microphone, webcam or game controller.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.
 - **Reaches PCs anywhere with [Tailscale](https://tailscale.com).** Your PCs on the same Tailscale account find each other, with no pairing code and no setup.
 - **Finds a file on any PC**, keeps a **clipboard history** across them, and dims every monitor with one slider.
 - **Does things by itself:** layouts by time of day or by program, and programs that always open on the screen you like.
-- **Answers to your phone**, your voice, scripts and Stream Deck.
+- **Shows every PC's notifications** in one list.
+- **Answers to your phone**, your voice, scripts and Stream Deck. The phone page is also a touchpad and keyboard.
 - **Updates itself.** One click updates every connected PC.
 
 ## Two kinds of PC
@@ -67,6 +68,7 @@ To remove it, run `Uninstall.cmd`.
 | `Page Up`, `Page Down` | Next PC on the left or right monitor |
 | `End` | Ctrl+Alt+Del on the PC you're using |
 | `V` | Clipboard history |
+| `N` | Notifications from your PCs |
 | `F` | Find a file on any PC |
 | `S` | Copy a picture of this screen |
 | `O` | Open the link you copied on the other PC |
@@ -106,6 +108,19 @@ Your work PC is in a Teams call and your headset is plugged into the personal on
 
 While it's on, a card says who can hear you, with a button to stop.
 
+**The webcam** works the same way, and needs Windows 11 on the work PC instead of VB-CABLE. Turn on **Camera** on its page, then choose **DeskFlip Camera** in Teams. Your webcam stays off until a program there opens it.
+
+**A game controller** needs the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases/latest) driver on the PC with the game. Turn on **Controller** on its page. Vibration doesn't come back.
+
+## Your phone or tablet
+
+Turn on **Phone remote** on the Controls page, open the address it shows, and type the six digits. To keep it as an app, use **Add to Home Screen** in the phone's share menu.
+
+- **Let it watch this screen** shows the PC's screen on the phone.
+- **Let it type and click** adds a touchpad and a keyboard, and lets you tap on the screen itself. It works only when the phone and PC are both on your Tailscale account.
+
+An iPad can show any of the PC's monitors. To make it an extra one, add a pretend monitor to Windows with a virtual display driver, and watch that.
+
 ## Sleep and lock screens
 
 - **While you're using any PC on the desk, the others stay awake.** Turn off **Keep my PCs awake together** if you'd rather they didn't. It doesn't stop a PC from locking.
@@ -119,7 +134,7 @@ While it's on, a card says who can hear you, with a button to stop.
 - Without **Unlock from other PCs**, another PC's lock screen, sign-in screen and administrator prompts can't be controlled.
 - A disk password or PIN asked for before Windows starts has to be typed at the PC.
 - Protected video, such as Netflix in some browsers, shows black in a window from another PC.
-- Another PC's sound arrives about a tenth of a second late, and so does your voice on a call there. Webcams aren't shared.
+- Another PC's sound arrives about a tenth of a second late, and so does your voice on a call there.
 - Video needs a decent link and works best in one window. For games and films, switch the monitor to that PC.
 - Files are limited to 2 GB per drag by default. `max_file_mb` in the settings file changes it.
 
@@ -135,11 +150,13 @@ While it's on, a card says who can hear you, with a button to stop.
 - Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. Signing does, once it's switched on: see [Releasing](docs/releasing.md). You can turn off automatic updates in Settings.
 - **Clipboard history** stays in memory and is gone when DeskFlip restarts. Password managers are skipped.
 - **File search** covers your Desktop, Documents, Downloads, Pictures, Videos and Music. An allowed PC that may exchange files can search those and fetch from them, and each fetch is written in the connection history.
-- **The phone remote** is off until you turn it on. It answers only your own network and tailnet, needs a six-digit code once for each phone, and can't type, open programs, restart a PC or read your clipboard. It can see your screen only if you turn that on separately, and a card says when it does. Its page isn't encrypted on your Wi-Fi, so leave it off on networks you share with people you don't trust.
+- **The phone remote** is off until you turn it on. It answers only your own network and tailnet, needs a six-digit code once for each phone, and can't type, open programs, restart a PC or read your clipboard. Watching the screen, and typing and clicking, are two more switches, both off at first. A card says when either is in use, with a button to stop it. Typing is refused unless the phone comes in over your own Tailscale account, so nobody on the Wi-Fi can read what you type or take over. Its page isn't encrypted on your Wi-Fi, so leave it off on networks you share with people you don't trust.
 - **The settings file**, which holds the list of allowed PCs, can be changed only by an administrator. Before 5.1, any program running as you could change it. It's in `Program Files\DeskFlip\Settings`, and uninstalling moves it back to your own folder.
-- **The microphone** goes to another PC only after you turn it on here, and a card shows the whole time. **Voice** listens for a few seconds after its shortcut and at no other time, and nothing is recorded or sent anywhere.
+- **The microphone, webcam and controller** go to another PC only after you turn them on here, and a card shows the whole time. The webcam itself is on only while a program there uses it.
+- **Notifications** leave a PC only if you turn that on there. They can hold messages and sign-in codes, so think before turning it on for a work PC.
+- **The pretend camera** is a small file Windows' own camera service loads from Program Files. It has no network access of its own and shows only what DeskFlip gives it. **Voice** listens for a few seconds after its shortcut and at no other time, and nothing is recorded or sent anywhere.
 - **Commands** are accepted only from programs running as you on the same PC.
-- **An organization can fix settings** in the registry under `HKLM\SOFTWARE\Policies\DeskFlip`, using the names from the settings file: `share_clipboard`, `share_files`, `share_windows`, `share_input`, `use_tailscale`, `auto_update`, `phone`, `phone_sees`, `glow`, `history`, `new_pcs`, `max_file_mb`, `keep_awake`, `cross_edges`, `dock`.
+- **An organization can fix settings** in the registry under `HKLM\SOFTWARE\Policies\DeskFlip`, using the names from the settings file: `share_clipboard`, `share_files`, `share_windows`, `share_input`, `use_tailscale`, `auto_update`, `phone`, `phone_sees`, `phone_types`, `notifications`, `glow`, `history`, `new_pcs`, `max_file_mb`, `keep_awake`, `cross_edges`, `dock`.
 - DeskFlip never logs keystrokes or clipboard contents. It contacts GitHub to check for updates, and nothing else outside your own PCs.
 - Security software may flag it, because sharing a keyboard uses the same Windows feature a keylogger would. All the source is here.
 - On a PC your employer owns, check that you're allowed to run it. Clipboard, file and window sharing can each be turned off.
@@ -157,13 +174,15 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | A PC says it needs an update | Choose **Update it** on the PCs page, or run the newest `Install.cmd` there. |
 | A PC won't wake | Turn on Wake on LAN in its BIOS and in its network card's settings. |
 | The other side of a call can't hear you | Pick **CABLE Output** as the microphone in the calling app. On this PC, allow desktop apps under Windows' Settings, Privacy, Microphone. |
+| A program can't find DeskFlip Camera | Turn **Camera** on first, then restart the program. The PC using it needs Windows 11. |
+| A game doesn't see the controller | Install ViGEmBus on the PC with the game, and restart the game. |
 | Windows bunch up on one screen | The monitor disappears from Windows when it switches away. An HDMI dummy plug fixes that. |
 
 On the Monitors page, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.
 
 ## Building it
 
-There's nothing to install. `build.cmd` uses the C# compiler that's already in Windows, and `build.cmd test` runs the tests too. Running `Install.cmd` from a copy of the source builds and installs it.
+There's nothing to install. `build.cmd` uses the C# compiler that's already in Windows, and `build.cmd test` runs the tests too. The pretend camera is the one part in C++: `cam\build.cmd` builds it if you have Visual Studio's C++ tools, and everything else works without it. Running `Install.cmd` from a copy of the source builds and installs it.
 
 [How it works](docs/how-it-works.md) explains the design and what each file does. [The connection](docs/protocol.md) is written down for other systems. [CHANGELOG.md](CHANGELOG.md) lists what changed, and [ROADMAP.md](ROADMAP.md) what could come next.
 

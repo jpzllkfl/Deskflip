@@ -70,6 +70,18 @@ The PC that's playing something records its own output, a feature Windows calls 
 
 A microphone goes the other way along the same path. Only a driver can add a microphone to Windows, so the far end plays your voice into VB-CABLE, whose other end is one.
 
+## Webcam
+
+Since Windows 11, a program can add a camera without a driver: Windows' camera service loads a small library and asks it for pictures. That library is `cam/Cam.cpp`. It reads the latest picture from memory it shares with DeskFlip, and notes there that somebody is watching. DeskFlip passes that on, so the real webcam runs only while it's wanted. Pictures cross as H.264, at 1280 by 720.
+
+## Controllers
+
+The controller is read with XInput 250 times a second and sent when something changes. On the other side, the ViGEmBus driver plays the part of an Xbox controller.
+
+## Notifications
+
+Windows keeps recent notifications in a small database in your profile. A PC that shares them looks there every second and a half, using the SQLite library that comes with Windows, and sends on the words of anything new. It only reads.
+
 ## Files that stop halfway
 
 If the connection drops during a transfer of files, both ends hold on to it for three minutes. When the PCs meet again, the receiver says how much of which file it has, and the sender carries on from there.
@@ -107,6 +119,7 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Pixels.cs` | Picture codec and scroll detection |
 | `Video.cs` | H.264, through the codec in Windows |
 | `Voice.cs` | Listening for a spoken command |
+| `Webcam.cs`, `Pads.cs`, `Notices.cs` | Webcam, controllers, notifications |
 | `Hands.cs` | Dragging files, and the helper |
 | `Clip.cs` | Clipboard and file transfer |
 | `Sound.cs` | Playing another PC's sound, lending it a microphone |
@@ -119,6 +132,6 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Signing.cs` | Signing releases |
 | `Config.cs`, `Native.cs` | Settings file, Windows calls |
 
-`lite/Lite.cs` is the smaller engine that Linux and Mac share. `linux/Linux.cs` and `mac/Mac.cs` are the parts that touch each system.
+`lite` is the smaller engine that Linux and Mac share: `Lite.cs` for being on the desk, `Host.cs` for having the keyboard, `Lend.cs` for showing windows elsewhere and `Fresh.cs` for updates. `linux/Linux.cs` and `mac/Mac.cs` are the parts that touch each system.
 
 Any change to the messages in `Link.cs` needs a new protocol tag there, so that mismatched versions refuse each other instead of misreading.
