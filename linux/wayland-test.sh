@@ -23,9 +23,9 @@ export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; unset SWAYSO
 kwin_wayland --virtual --socket kde-0 --width 1280 --height 720 --output-count 2 --no-lockscreen >/tmp/kwin.log 2>&1 &
 for i in $(seq 60); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; export WAYLAND_DISPLAY=kde-0 XDG_CURRENT_DESKTOP=KDE
 kscreen-doctor -j 2>&1 | tr -d ' \n' | grep -oE '"(connected|enabled|name|pos|scale|size|rotation)":("[^"]*"|[^,{]*|{[^}]*})' | tr '\n' ' ' | cut -c1-500; echo
-(sleep 5; for p in '400 300' '900 500' '300 250' '0 200'; do /tmp/nudge $p; echo "     nudged to $p: $?"; sleep .5; done) &
+(sleep 6; for p in '400 300' '900 500' '300 250' '0 200'; do /tmp/nudge $p; echo "     nudged to $p: $?"; sleep .5; done) &
 DESKFLIP_ACT="edge;clip" timeout 60 mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; kill %1; exit $r
 C
-useradd -m tester 2>/dev/null; mkdir -m 700 /tmp/rt /tmp/dfk; chown tester /tmp/rt /tmp/dfk; chmod 666 /dev/uinput; chmod 644 $exe; rm -f /tmp/kwin.log
+useradd -m tester 2>/dev/null; mkdir -m 700 /tmp/rt /tmp/dfk; chown tester /tmp/rt /tmp/dfk; chmod 666 /dev/uinput; (while sleep .1; do chmod a+rw /dev/input/event* 2>/dev/null; done) & chmod 644 $exe; rm -f /tmp/kwin.log
 timeout -s KILL 90 su tester -c "XDG_RUNTIME_DIR=/tmp/rt DESKFLIP_DIR=/tmp/dfk XDG_SESSION_TYPE=wayland dbus-run-session bash /tmp/kde.sh $exe"; ok "Plasma" "[ $? = 0 ]"
-pkill sway; [ $bad = 0 ] && echo "Wayland passed" || { echo FAILED; tail -15 /tmp/sway.log; exit 1; }
+kill %3 2>/dev/null; pkill sway; [ $bad = 0 ] && echo "Wayland passed" || { echo FAILED; tail -15 /tmp/sway.log; exit 1; }

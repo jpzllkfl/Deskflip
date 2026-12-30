@@ -267,7 +267,7 @@ namespace DeskFlip
                     Console.WriteLine("HOLD"); k.Put(1, 30, 1); k.Put(1, 30, 0); m.Put(2, 0, 3, 2, 1, -2); m.Put(1, 0x110, 1); m.Put(1, 0x110, 0); m.Put(2, 8, 1); Is(Heard(e, "down 41") && Heard(e, "up 41"), "while away, typing goes to the other PC"); Is(Heard(e, "move 3,-2"), "and the mouse"); Is(Heard(e, "button 2") && Heard(e, "button 4"), "and its buttons"); Is(Heard(e, "wheel 120"), "and the wheel");
                     w.Grab(false); Thread.Sleep(200); lock (e.Got) e.Got.Clear(); k.Put(1, 48, 1); k.Put(1, 48, 0); Thread.Sleep(300); lock (e.Got) Is(!e.Got.Contains("down 42"), "and back home it stops"); k.End(); m.End();
                 }
-                else if (p[0] == "edge") { Ears e = new Ears(); WaylandWatch w = new WaylandWatch(); w.Start(e); Thread.Sleep(9000); Is(Heard(e, "at 0,200"), "the desktop says where the pointer is"); lock (e.Got) Console.WriteLine("     it said: " + string.Join(" | ", e.Got.GetRange(0, Math.Min(12, e.Got.Count)).ToArray())); }
+                else if (p[0] == "edge") { List<int> some = new List<int>(); for (int i = 1; i < 120; i++) some.Add(i); Pretend k = new Pretend("Test keyboard", some.ToArray(), new int[0], false, 11); Thread.Sleep(1200); Ears e = new Ears(); WaylandWatch w = new WaylandWatch(); Is(w.Start(e), "a keyboard can be read"); Thread.Sleep(9000); Is(Heard(e, "at 0,200"), "the desktop says where the pointer is"); lock (e.Got) Console.WriteLine("     it said: " + string.Join(" | ", e.Got.GetRange(0, Math.Min(12, e.Got.Count)).ToArray())); }
             }
             Console.WriteLine(bad == 0 ? "Wayland works" : "FAIL"); return bad;
         }
