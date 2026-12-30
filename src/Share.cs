@@ -43,7 +43,7 @@ namespace DeskFlip
 
     class WindowShare
     {
-        class Pin { public string To; public Native.WINDOWPLACEMENT Was; public Put Put = new Put(); public bool Grab, Max; public int Gx, Gy; }
+        class Pin { public string To; public Native.WINDOWPLACEMENT Was; public Put Put = new Put(); public bool Grab, Max; public int Gx, Gy; public Native.RECT At; }
         class Saved { public Native.WINDOWPLACEMENT Was; public int Slot; public Native.RECT After; public bool HaveAfter; }
 
         readonly Engine eng;
@@ -169,7 +169,7 @@ namespace DeskFlip
                 if (pins.TryGetValue(h, out p) && Layout.Same(p.To, to)) { p.Put = put; p.Grab = grab; streams.TryGetValue(h, out live); }
                 else
                 {
-                    p = new Pin(); p.To = to; if (!screen) p.Was = Placement(h); p.Put = put; p.Grab = grab; p.Gx = gx; p.Gy = gy;
+                    p = new Pin(); p.To = to; if (!screen) { p.Was = Placement(h); Native.GetWindowRect(h, out p.At); } p.Put = put; p.Grab = grab; p.Gx = gx; p.Gy = gy;
                     p.Max = p.Was.showCmd == 3 && !put.Snap && !grab;
                     pins[h] = p;
                     Log.Write("Showing a window on " + to);
@@ -208,7 +208,7 @@ namespace DeskFlip
             Rectangle b = Bounds(h), to = put.On(l, b.Size);
             if (to.IsEmpty)
             {
-                if (lent) { Native.WINDOWPLACEMENT w = p.Was; w.flags = 4; bool max = w.showCmd == 3; w.showCmd = 4; Native.SetWindowPlacement(h, ref w); if (max) Native.ShowWindowAsync(h, 3); }
+                if (lent) { Native.WINDOWPLACEMENT w = p.Was; w.flags = 4; bool max = w.showCmd == 3; w.showCmd = 4; Native.SetWindowPlacement(h, ref w); if (max) Native.ShowWindowAsync(h, 3); else if (p.Was.showCmd == 1) Native.SetWindowPos(h, IntPtr.Zero, p.At.Left, p.At.Top, p.At.Right - p.At.Left, p.At.Bottom - p.At.Top, 0x4014); }
             }
             else Fit(h, to, put.Full);
             if (raise) { if (eng.Arranging) eng.Placed = h; Raise(h, !eng.Arranging); }
@@ -438,7 +438,7 @@ namespace DeskFlip
         // Web-based ones lay see-through strips over the parts that drag. So look twice: at what's on top, see-through or not, then underneath.
         public static int Code(IntPtr h, Point at)
         {
-            int code = Ask(h, at); if (code != 1) return code;
+            int code = Ask(h, at); if (code != 1) return code; Rectangle b = Bounds(h); if (at.X >= b.Right - 70 && at.Y < b.Top + 60 && Links.IsClose(at, b)) return 20;
             foreach (uint skip in new uint[] { 3, 7 })
                 for (IntPtr c = h; ; )
                 {

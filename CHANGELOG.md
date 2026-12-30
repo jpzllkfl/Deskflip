@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.4.1
+
+- **Closing another PC's window only puts it away here.** The X, Alt+F4 and Close on the taskbar take it off this screen, and the program stays open on its own PC. To close the program itself, use the X on it in Desk view, or close it on its own PC.
+- It goes back to exactly where it was on its own PC, also when it was snapped to half a screen.
+
 ## 5.4.0
 
 - **Linux on Wayland**, including CachyOS and other Arch-based systems, with KDE Plasma, GNOME, Hyprland and others. Switching monitors, typing and pointing on it from another PC, using its keyboard for the others, and copying text, pictures and files.

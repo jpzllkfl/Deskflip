@@ -109,6 +109,32 @@ namespace DeskFlip
             return eng.Hands != null && eng.Hands.Browse(exe, u);
         }
 
+        // Web-based programs draw their own X and call it part of the page. It's the button in the very corner, whatever its name in whatever language.
+        public static bool IsClose(System.Drawing.Point p, System.Drawing.Rectangle win)
+        {
+            foreach (System.Drawing.Rectangle m in WindowShare.Screens) if (win.Contains(m) && !m.IsEmpty && win.Width <= m.Width + 2 && win.Height <= m.Height + 2) return false;      // filling the screen, it has none
+            bool yes = false; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount; Point_ at; at.X = p.X; at.Y = p.Y;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    IAutomation a = (IAutomation)new Automation(); IWalker w; if (a.RawViewWalker(out w) < 0) return;
+                    while (unchecked(Environment.TickCount - start) < 250)
+                    {
+                        IElement e; if (a.ElementFromPoint(at, out e) >= 0) for (int i = 0; i < 5 && e != null; i++)
+                        {
+                            object t, r; int kind = e.Get(30003, out t) >= 0 && t is int ? (int)t : 0; double[] b;
+                            if (kind == 50000) { if (e.Get(30001, out r) >= 0 && (b = r as double[]) != null && b.Length == 4) yes = b[0] + b[2] >= win.Right - 14 && b[1] <= win.Top + 14 && b[2] <= 90 && b[3] <= 70; return; }
+                            IElement up; if (w.Parent(e, out up) < 0) break; e = up;
+                        }
+                        Thread.Sleep(50);
+                    }
+                }
+                catch (Exception x) { Log.Write("Close button: " + x.Message); } finally { done.Set(); }
+            });
+            return done.WaitOne(350) && yes;
+        }
+
         // ---- the address of the link at a spot, or null
 
         [StructLayout(LayoutKind.Sequential)] public struct Point_ { public int X, Y; }

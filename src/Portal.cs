@@ -476,16 +476,18 @@ namespace DeskFlip
                 Native.SendMessage(Hwnd, 0xA1, new IntPtr(2), new IntPtr((c.Y & 0xFFFF) << 16 | (c.X & 0xFFFF)));
                 return;
             }
-            if (code == 8 || code == 9) { framePress = code; Capture = true; return; }
+            if (code == 8 || code == 9 || code == 20) { framePress = code; Capture = true; return; }
             Btn(2, 0, true);
         }
+        // Closing it here is only putting it away here: the program stays open on its own PC.
+        void Leave() { foreach (int k in new List<int>(modsThere)) Mod(k, true); GoHome(false, 0, 0, new Put()); }
         void Release()
         {
             if (Screen_) CarryEnd();
             if (framePress != 0)
             {
                 int f = framePress; framePress = 0; Capture = false;
-                if (hit != f) return;
+                Native.POINT n; Native.GetCursorPos(out n); if (hit != f || Math.Abs(n.X - pressedAt.X) > 40 || Math.Abs(n.Y - pressedAt.Y) > 30) return; if (f == 20) { Leave(); return; }
                 WindowState = f == 8 ? FormWindowState.Minimized : Native.IsZoomed(Hwnd) ? FormWindowState.Normal : FormWindowState.Maximized;
                 return;
             }
@@ -530,9 +532,7 @@ namespace DeskFlip
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            // From the taskbar: close the real program, which may still ask about unsaved work.
-            if (!finishing && Screen_ && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; GoHome(false, 0, 0, new Put()); return; }
-            if (!finishing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; eng.Command(From.Name, Msg.CloseWin, delegate(BinaryWriter w) { w.Write(Id); }); return; }
+            if (!finishing && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Leave(); return; }
             base.OnFormClosing(e);
         }
 
@@ -613,6 +613,7 @@ namespace DeskFlip
                     if (winKey && !up) { base.WndProc(ref m); return; }
                     if (vk == 0x10) vk = sc == 0x36 ? 0xA1u : 0xA0u; else if (vk == 0x11) vk = ext ? 0xA3u : 0xA2u; else if (vk == 0x12) vk = ext ? 0xA5u : 0xA4u;
                     if (vk == 0xE7) { typed = !up; return; }
+                    if (vk == 0x73 && msg == 0x104 && !Popup && !Screen_) { Leave(); return; }       // Alt+F4
                     if (Array.IndexOf(modKeys, (int)vk) < 0 && !up) Mods_(false);
                     typed = false; Key(vk, sc, ext, up);
                     return;

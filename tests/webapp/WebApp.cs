@@ -10,7 +10,7 @@ class WebApp : Form
         {
             await w.EnsureCoreWebView2Async(null); w.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true;
             w.NavigationCompleted += async (x, y) => { await System.Threading.Tasks.Task.Delay(2500); File.WriteAllText(a[0], f.Handle.ToInt64().ToString()); };
-            w.NavigateToString("<body style='margin:0;background:#eee'><div style='app-region:drag;height:48px;background:#446'><button style='app-region:no-drag;margin:8px 300px'>Search</button></div><textarea style='width:90%;height:200px'></textarea></body>");
+            w.NavigateToString("<body style='margin:0;background:#eee'><div style='app-region:drag;height:48px;background:#446'><button style='app-region:no-drag;margin:8px 300px'>Search</button><button style='app-region:no-drag;position:absolute;right:0;top:0;width:46px;height:34px'>&#10005;</button></div><textarea style='width:90%;height:200px'></textarea></body>");
         };
         Application.Run(f);
     }
