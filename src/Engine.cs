@@ -234,10 +234,10 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19; public Action Glow; public Action ShowHistory, ShowFind;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19, Notices_ = 20; public Pads Pads; public Webcam Webcam; public Action Glow; public Action ShowHistory, ShowFind;
         public void Do(int code)
         {
-            if (code < Picker) { RunSceneAsync(code); return; } if (code > Listen_) return;
+            if (code < Picker) { RunSceneAsync(code); return; } if (code > Notices_) return;
             Post(delegate
             {
                 if (!Cfg.KeyboardHere) { foreach (Peer p in Near()) if (p.KeyboardHere) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); return; } }
@@ -251,7 +251,7 @@ namespace DeskFlip
         void DoHere(int code)
         {
             if (code == Picker && ShowPicker != null) ShowPicker();
-            if (code == CtrlAltDel) CtrlAltDelHere(); if (code == History_ && ShowHistory != null) ShowHistory(); if (code == FindFiles && ShowFind != null) ShowFind(); if (code == Shot) ShotHere(); if (code == OpenLink) LinkFromHere(); if (code == Listen_) Voice.Listen(this);
+            if (code == CtrlAltDel) CtrlAltDelHere(); if (code == History_ && ShowHistory != null) ShowHistory(); if (code == FindFiles && ShowFind != null) ShowFind(); if (code == Shot) ShotHere(); if (code == OpenLink) LinkFromHere(); if (code == Listen_) Voice.Listen(this); if (code == Notices_ && ShowNotices != null) ShowNotices();
             if (code == SendWindow && SendWindowHere != null) SendWindowHere();
         }
         public Action SendWindowHere;
@@ -885,6 +885,9 @@ namespace DeskFlip
             if (t == Msg.FoundFiles) { OnFound(p, r); return; }
             if (Gate) return;
             if (t == Msg.FilesResume) { if (Clip != null) Clip.OnBulk(p, t, r); return; }
+            if (t == Msg.Notice) { OnNotice(p, r); return; }
+            if (t == Msg.Cam) { if (Webcam != null) Webcam.Heard(p, r); return; } if (t == Msg.CamWant) { if (Webcam != null) Webcam.Wanted(p); return; }
+            if (t == Msg.Pad) { if (Pads != null) Pads.Heard(p, r); return; }
             if (t == Msg.Mic) { if (Sound != null) Sound.HeardMic(p, r); return; }
             if (t == Msg.Sound) { if (Sound != null) Sound.Heard(p, r); return; }
             if (t >= Msg.WinOpen && t <= Msg.WinClose) { if (Portals != null && Cfg.ShareWindows) Portals.OnBulk(p, t, r); }

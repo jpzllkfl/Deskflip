@@ -11,7 +11,9 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist out mkdir out
-set "OPT=/nologo /noconfig /unsafe+ /optimize+ /platform:x64 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll"
+set "OPT=/nologo /noconfig /unsafe+ /optimize+ /platform:x64 /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll"
+rem The camera part needs C++ tools, so it is built by cam\build.cmd first, if at all.
+if exist out\DeskFlipCam.dll set "OPT=%OPT% /resource:out\DeskFlipCam.dll,DeskFlipCam.dll"
 
 echo Building DeskFlip...
 "%CSC%" %OPT% /target:winexe /win32manifest:app.manifest /out:out\DeskFlip.exe src\*.cs || exit /b 1

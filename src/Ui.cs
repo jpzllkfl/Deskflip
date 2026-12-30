@@ -436,8 +436,11 @@ namespace DeskFlip
             y += 3 * h + 20; Label_("When it may connect", L, y); y += 26; List<string> when = new List<string> { "Any time", "Weekdays 8 to 6", "Outside those", "This network only", "Ask me" }; const string wk = "awenk"; int wi = wk.IndexOf(f.When);
             if (f.Until != 0) { Text_("Visiting until " + new DateTime(f.Until, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm") + ". Then it has to ask again.", R(L, y, PW - 160, 40), 13.5f, Theme.Text); Button("Let it stay", R(L + PW - 120, y + 2, 120, 36), delegate { f.Until = 0; f.Deny = ""; cfg.Save(); }); }
             else Segments("when", R(L, y, PW, 40), when, when[Math.Max(0, wi)], delegate(string q) { return null; }, delegate(string q) { eng.Trust.SetWhen(key, wk[when.IndexOf(q)]); });
-            y += 40 + 20; Label_("Sound and calls", L, y); y += 26; Surface(R(L, y, PW, 2 * h)); Switch_(R(L, y, PW, h), "Play it on this PC", p == null ? "Starts when it connects" : "And on its own speakers too", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
-            Switch_(R(L, y + h, PW, h), "Use this PC's microphone there", p == null ? "When it's connected" : eng.Sound.MicId == key ? n + " can hear you. In Teams there, pick CABLE Output as the microphone" : "For calls on " + n + " with the headset plugged in here. It needs the free VB-CABLE", eng.Sound.MicId == key, false, delegate { eng.Sound.MicTo(eng.Sound.MicId == key ? null : p); });
+            y += 40 + 20; Label_("Sound and calls", L, y); y += 26; Surface(R(L, y, PW, 2 * h + 22)); Switch_(R(L, y, PW, h), "Play it on this PC", p == null ? "Starts when it connects" : "And on its own speakers too", f.Hear, true, delegate { eng.Sound.Hear(key, !f.Hear); });
+Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " what's plugged in here", R(L + 18, y + 8, 300, 20), 12.5f, Theme.Muted); y += 22;
+            Switch_(R(L, y, tw, h), "Microphone", eng.Sound.MicId == key ? "Pick CABLE Output there" : "Needs VB-CABLE there", eng.Sound.MicId == key, true, delegate { eng.Sound.MicTo(eng.Sound.MicId == key ? null : p); });
+            Switch_(R(L + tw, y, tw, h), "Camera", eng.Webcam.To == key ? "Pick DeskFlip Camera there" : "Needs Windows 11 there", eng.Webcam.To == key, true, delegate { eng.Webcam.Lend(eng.Webcam.To == key ? null : p); });
+            Switch_(R(L + 2 * tw, y, tw, h), "Controller", eng.Pads.To == key ? "On" : "Needs ViGEmBus there", eng.Pads.To == key, true, delegate { eng.Pads.Send(eng.Pads.To == key ? null : p); }); y -= h + 22;
             if (f.Hear) { Slider("vol", R(b - 60, y + 9, w - 130, 40), f.Vol / 100f, delegate(float v) { f.Vol = (int)Math.Round(v * 100); volAt = Environment.TickCount; }); Button(f.Mute ? "Only here" : "Both", R(L + PW - 176, y + 11, 96, 36), delegate { eng.Sound.Hush(key, !f.Mute); }, false, true, "hush"); }
         }
         int volAt;
@@ -470,14 +473,15 @@ namespace DeskFlip
             Label_("Sleep and sign-in", b, y); y += 28; Surface(R(b, y, w, 2 * h));
             Switch_(R(b, y, w, h), "Keep PCs awake together", "While you're using any of them", cfg.KeepAwake, true, delegate { cfg.KeepAwake = !cfg.KeepAwake; }, "keep_awake");
             Switch_(R(b, y + h, w, h), "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "And sign in to it after a restart" : "Starting..." : "Adds a Windows service to this PC", Secure.Installed, false, FlipUnlock);
-            y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 3 * h));
+            y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 4 * h));
             Switch_(R(b, y, w, h), "Dock", "Rest the mouse on the top edge", cfg.Dock, true, delegate { cfg.Dock = !cfg.Dock; }, "dock");
             Switch_(R(b, y + h, w, h), "Bring stranded windows along", "When this PC gives up a screen", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });
             Switch_(R(b, y + 2 * h, w, h), "Clipboard history", "Ctrl+Alt+V. In memory only", cfg.History, false, delegate { cfg.History = !cfg.History; if (!cfg.History) eng.Clip.ForgetAll(); }, "history");
+            Switch_(R(b, y + 3 * h, w, h), "Notifications", "Send this PC's to the others. Ctrl+Alt+N", cfg.ShareNotes, false, delegate { cfg.ShareNotes = !cfg.ShareNotes; }, "notifications");
             y = ya; Label_("Connection and updates", a, y); y += 28; Surface(R(a, y, w, 2 * h));
             Switch_(R(a, y, w, h), "Tailscale", !cfg.UseTailscale ? "Off" : Tail.Up ? "Signed in as " + Tail.Account : Tail.State, cfg.UseTailscale, true, delegate { cfg.UseTailscale = !cfg.UseTailscale; }, "use_tailscale");
             Switch_(R(a, y + h, w, h), "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, false, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; }, "auto_update");
-            Updater u = tray.Updates; y += 56; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
+            Updater u = tray.Updates; y += 114; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
             ButtonAt(u.Ready ? "Update every PC" : "Check for updates", b, y + 60, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready);
             float fx = L, fy = H - 42; fx = LinkAt("Settings file", fx, fy, tray.OpenSettings); fx = LinkAt("Log", fx, fy, tray.OpenLog); fx = LinkAt("Show the tips again", fx, fy, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); fx = LinkAt("Restart", fx, fy, tray.Restart); LinkAt("Quit", fx, fy, tray.Quit);
         }
@@ -534,8 +538,8 @@ namespace DeskFlip
 
         void Shortcuts(float y)
         {
-            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "O", "Open the link you copied on the other PC", "Space", "Say what you want, like \"dim the screens\"", "Drag", "Move a window from another PC, from anywhere in it" };
-            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 37; Surface(R(L, y, PW, k.Length / 2 * h));
+            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "N", "Notifications from your PCs", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "O", "Open the link you copied on the other PC", "Space", "Say what you want, like \"dim the screens\"", "Drag", "Move a window from another PC, from anywhere in it" };
+            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 36; Surface(R(L, y, PW, k.Length / 2 * h));
             for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 4.5f); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
             Text_("The mouse works too: rest it on the top edge of any screen for the dock.", R(L, y + k.Length / 2 * h + 14, PW, 24), 13, Theme.Muted);
         }

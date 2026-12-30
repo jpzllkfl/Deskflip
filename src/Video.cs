@@ -44,12 +44,13 @@ namespace DeskFlip
         [ComImport, Guid("901DB4C7-31CE-41A2-85DC-8FA0BF41B8DA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         public interface ICodec { void a0(); void a1(); void a2(); void a3(); void a4(); void a5(); [PreserveSig] int SetValue(ref Guid k, [In, MarshalAs(UnmanagedType.Struct)] ref object v); }
 
-        static Guid major = new Guid("48EBA18E-F8C9-4687-BF11-0A74C9F96A8F"), sub = new Guid("F7E34C9A-42E8-4714-B74B-CB29D72C35E5"), video = new Guid("73646976-0000-0010-8000-00AA00389B71"), bitrate = new Guid("20332624-FB0D-4D9E-BD0D-CBF6786C102E"), rate = new Guid("C459A2E8-3D2C-4E44-B132-FEE5156C7BB0"), aspect = new Guid("C6376A1E-8D0A-4027-BE45-6D9A0AD39BB6"), inter = new Guid("E2724BB8-E676-4806-B4B2-A8D6EFB44CCD"), profile = new Guid("AD76A80B-2D5C-4E0B-B375-64E520137036");
+        public static Guid Rate = new Guid("C459A2E8-3D2C-4E44-B132-FEE5156C7BB0"); static Guid major = new Guid("48EBA18E-F8C9-4687-BF11-0A74C9F96A8F"), sub = new Guid("F7E34C9A-42E8-4714-B74B-CB29D72C35E5"), video = new Guid("73646976-0000-0010-8000-00AA00389B71"), bitrate = new Guid("20332624-FB0D-4D9E-BD0D-CBF6786C102E"), rate = new Guid("C459A2E8-3D2C-4E44-B132-FEE5156C7BB0"), aspect = new Guid("C6376A1E-8D0A-4027-BE45-6D9A0AD39BB6"), inter = new Guid("E2724BB8-E676-4806-B4B2-A8D6EFB44CCD"), profile = new Guid("AD76A80B-2D5C-4E0B-B375-64E520137036");
         public static Guid Size = new Guid("1652C33D-D6B2-4012-B834-72030849A37D"), H264 = new Guid("34363248-0000-0010-8000-00AA00389B71"), NV12 = new Guid("3231564E-0000-0010-8000-00AA00389B71"), Quick = new Guid("9C27891A-ED7A-40E1-88E8-B22727A024EE");
         public const int More = unchecked((int)0xC00D6D72), Changed = unchecked((int)0xC00D6D61), Alone = unchecked((int)0x8000FFFF);
         static bool up;
         public static void Ok(int hr, string what) { if (hr < 0) throw new IOException("video: " + what + ", 0x" + hr.ToString("X8")); }
-        public static ITransform Make(string clsid) { lock (typeof(MF)) if (!up) { Ok(MFStartup(0x20070, 1), "starting"); up = true; } return (ITransform)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid), true)); }
+        public static void Start() { lock (typeof(MF)) if (!up) { Ok(MFStartup(0x20070, 0), "starting"); up = true; } }
+        public static ITransform Make(string clsid) { Start(); return (ITransform)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid(clsid), true)); }
         public static IType Format(Guid what, int w, int h, int bits)
         {
             IType t; Ok(MFCreateMediaType(out t), "format"); t.SetGUID(ref major, ref video); t.SetGUID(ref sub, ref what); t.SetUINT64(ref Size, (long)w << 32 | (uint)h); t.SetUINT64(ref rate, 30L << 32 | 1); t.SetUINT64(ref aspect, 1L << 32 | 1); t.SetUINT32(ref inter, 2); if (bits > 0) { t.SetUINT32(ref bitrate, bits); t.SetUINT32(ref profile, 77); } return t;

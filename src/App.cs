@@ -118,7 +118,7 @@ namespace DeskFlip
         readonly HotWindow win;
         readonly List<HudForm> huds = new List<HudForm>();
         readonly Icon on, off; Dock dock; bool first;
-        public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; HistoryForm history; FindForm find;
+        public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; HistoryForm history; NoticesForm notes; FindForm find;
         MainWindow main; DeskView deskView;
         public Icon AppIcon { get { return on; } }
 
@@ -162,6 +162,7 @@ namespace DeskFlip
             Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
             Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
             eng.Glow = delegate { if (cfg.Glow) UI(delegate { Native.POINT q; Native.GetCursorPos(out q); Layout l = eng.CurrentLayout; int i = l.IndexAt(q.X, q.Y); if (i >= 0) new GlowForm(l.Rects[i], Theme.Pc(cfg.Name)).Show(); }); };
+            eng.Pads = new Pads(eng); eng.Webcam = new Webcam(eng); eng.WatchToasts(); eng.ShowNotices = delegate { UI(delegate { if (notes == null) notes = new NoticesForm(eng); notes.Open(); }); };
             eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
             eng.ShowFind = delegate { UI(delegate { if (find == null) find = new FindForm(eng); find.Open(); }); };
             ThreadPool.QueueUserWorkItem(delegate { if (Projector.Works()) eng.Set(PcState.Video, true); });
@@ -238,6 +239,7 @@ namespace DeskFlip
             Add("Desk view", OpenDesk);
             Add("Find a file", delegate { eng.ShowFind(); });
             Add("Clipboard history", delegate { eng.ShowHistory(); });
+            Add("Notifications", delegate { eng.ShowNotices(); });
             Add("Settings", delegate { Open(0); });
             Add("Bring all screens to " + cfg.Name, eng.BringHere);
             Add("Quit", Quit);
@@ -257,7 +259,7 @@ namespace DeskFlip
         public void OpenJournal() { if (!File.Exists(Journal.FilePath)) Journal.Write("Nothing yet"); Process.Start("notepad.exe", "\"" + Journal.FilePath + "\""); }
         public void OpenLog() { Process.Start("notepad.exe", "\"" + Log.FilePath + "\""); }
         public void Restart() { Process.Start(Application.ExecutablePath, "/restart"); Quit(); }
-        public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Sound.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
+        public void Quit() { icon.Visible = false; Updates.Stop(); Secure.Stop(); eng.Sound.Stop(); eng.Pads.Stop(); eng.Webcam.Stop(); eng.Hands.Stop(); eng.Windows.Stop(); Thread.Sleep(60); eng.Net.Stop(); Injector.ReleaseAll(); ExitThread(); }
 
         static Icon Draw(bool live)
         {

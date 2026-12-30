@@ -1,0 +1,45 @@
+# A notification, a pretend camera and a pretend controller, on the newest Windows there is here.
+name: Devices
+on:
+  workflow_dispatch:
+  push:
+    paths: ['cam/**', 'src/Webcam.cs', 'src/Pads.cs', 'src/Notices.cs', 'tests/DeviceTest.cs', '.github/workflows/devices.yml']
+permissions:
+  contents: read
+jobs:
+  devices:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Add the codecs
+        shell: pwsh
+        run: |
+          Install-WindowsFeature Server-Media-Foundation | Out-Null
+          foreach ($k in 'HKLM', 'HKCU') { foreach ($n in '', '\NonPackaged') { $p = "${k}:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam$n"; New-Item $p -Force | Out-Null; Set-ItemProperty $p Value Allow } }
+      - name: Build
+        shell: cmd
+        run: |
+          call cam\build.cmd || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.DeviceTest /out:out\DeviceTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\DeviceTest.cs || exit /b 1
+      - name: Notifications
+        if: always()
+        run: out\DeviceTest.exe note
+      - name: Camera
+        if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:ProgramFiles\DeskFlipTest"; New-Item $d -ItemType Directory | Out-Null; Copy-Item out\DeskFlipCam.dll $d
+          & out\DeviceTest.exe camera "$d\DeskFlipCam.dll"; $r = $LASTEXITCODE
+          if ($r) { Get-WinEvent -LogName Application -MaxEvents 20 | Format-Table TimeCreated, ProviderName, Message -Wrap | Out-String -Width 200 }
+          exit $r
+      - name: Controller
+        if: always()
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile bus.exe
+          if ((Get-AuthenticodeSignature bus.exe).Status -ne 'Valid') { throw 'The driver is not signed as it should be' }
+          Start-Process ./bus.exe '/exenoui /qn /norestart' -Wait; Start-Sleep 3
+          & out\DeviceTest.exe pad; $r = $LASTEXITCODE
+          if ($r) { pnputil /enum-devices /connected | Select-String -Context 3,6 'VID_045E|Xbox|Nefarius'; Get-ChildItem C:\Windows\INF\xusb*.inf -ErrorAction SilentlyContinue | % Name }
+          exit $r

@@ -15,7 +15,7 @@ namespace DeskFlip
 {
     partial class Engine
     {
-        public const string Help = "layout 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | listen | status";
+        public const string Help = "layout 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | camera <pc>|off | pad <pc>|off | notifications | listen | status";
         static readonly string[] safe = { "layout", "home", "show", "lock", "sleep", "wake", "brightness", "contrast", "dim", "copy", "status" };
         // What a phone may ask for: nothing that shuts a PC down, opens a window or reads anything back but the status.
         public static bool PhoneMay(string line) { return Array.IndexOf(safe, (line ?? "").Trim().Split(' ')[0].ToLowerInvariant()) >= 0; }
@@ -36,6 +36,9 @@ namespace DeskFlip
                 case "desk": Do(Picker); return "ok";
                 case "find": Do(FindFiles); return "ok";
                 case "history": Do(History_); return "ok";
+                case "notifications": Do(Notices_); return "ok";
+                case "camera": { if (a.ToLowerInvariant() == "off") { Webcam.Lend(null); return "ok"; } string pc = Named(a); if (pc == null || Same(pc, Cfg.Name)) return "Say which other PC may use this camera, or off."; Webcam.Lend(Net.Find(pc)); return "ok"; }
+                case "pad": { if (a.ToLowerInvariant() == "off") { Pads.Send(null); return "ok"; } string pc = Named(a); if (pc == null || Same(pc, Cfg.Name)) return "Say which other PC should get this controller, or off."; Pads.Send(Net.Find(pc)); return "ok"; }
                 case "shot": Do(Shot); return "ok";
                 case "lock": case "sleep": case "restart": case "off": return Power(c, a);
                 case "wake": { string w = null; lock (Cfg.Macs) foreach (string k in Cfg.Macs.Keys) if (Same(k, a)) w = k; if (w == null) return "I don't know how to wake " + a + "."; WakeOnly(w); return "ok"; }

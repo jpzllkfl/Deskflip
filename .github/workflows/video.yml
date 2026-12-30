@@ -21,5 +21,5 @@ jobs:
           NEED_VIDEO: 1
         run: |
           mkdir out
-          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.VideoTest /out:out\VideoTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll src\*.cs tests\VideoTest.cs || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.VideoTest /out:out\VideoTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\VideoTest.cs || exit /b 1
           out\VideoTest.exe

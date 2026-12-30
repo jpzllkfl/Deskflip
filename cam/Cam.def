@@ -1,0 +1,4 @@
+LIBRARY DeskFlipCam
+EXPORTS
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

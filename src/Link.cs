@@ -17,7 +17,7 @@ namespace DeskFlip
         Carry, CarryIn, CarryOut, CarryDone,
         PutWin, CloseWin, RaiseWin, Launch, DeskAsk, AppsAsk,
         State, Awake, Sas, ClipGot, Ready, Vouch, Revoke, NewCode, Hear, StopFiles, Power, Level, Find, Fetch, FilesAt, Link,      // older versions ignore these
-        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList, Sound, FoundFiles, FilesResume, Mic }
+        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList, Sound, FoundFiles, FilesResume, Mic, Notice, Pad, Cam, CamWant }
 
     class VersionException : IOException { public VersionException() : base("different DeskFlip version") { } }
 
@@ -292,7 +292,7 @@ namespace DeskFlip
         }
         void DropBulk(string name)
         {
-            lock (lanes) for (int i = 0; i < 3; i++) { Bulk b; string k = i + name.ToLowerInvariant(); if (lanes.TryGetValue(k, out b)) { b.Close(); lanes.Remove(k); } }
+            lock (lanes) for (int i = 0; i < 4; i++) { Bulk b; string k = i + name.ToLowerInvariant(); if (lanes.TryGetValue(k, out b)) { b.Close(); lanes.Remove(k); } }
         }
 
         public Peer Find(string name) { lock (peers) { Peer p; return peers.TryGetValue(name, out p) ? p : null; } }

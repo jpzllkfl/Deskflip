@@ -14,7 +14,7 @@ using System.Windows.Forms;
 namespace DeskFlip
 {
     // What a PC may do to this one. Everything, unless it has been taken away.
-    static class May { public const char Control = 'c', Windows = 'w', ReadClip = 'o', WriteClip = 'i', Files = 'f', Hear = 'a'; }
+    static class May { public const char Control = 'c', Windows = 'w', ReadClip = 'o', WriteClip = 'i', Files = 'f', Hear = 'a', Notes = 'n'; }
 
     class Friend
     {
