@@ -40,12 +40,4 @@ jobs:
           Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile bus.exe
           if ((Get-AuthenticodeSignature bus.exe).Status -ne 'Valid') { throw 'The driver is not signed as it should be' }
           Start-Process ./bus.exe '/exenoui /qn /norestart' -Wait; Start-Sleep 3
-          # Windows Server comes without the Xbox controller driver that Windows 10 and 11 have. Ask Windows Update for it.
-          Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching SearchOrderConfig 1; Remove-Item HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate -Recurse -ErrorAction SilentlyContinue; Set-Service wuauserv -StartupType Manual; Start-Service wuauserv
-          $s = (New-Object -ComObject Microsoft.Update.Session); $q = $s.CreateUpdateSearcher(); $q.ServerSelection = 2
-          $hold = Start-Process out\DeviceTest.exe hold -PassThru; Start-Sleep 5
-          try { $f = $q.Search("IsInstalled=0 and Type='Driver'"); $f.Updates | % { $_.Title }; $u = New-Object -ComObject Microsoft.Update.UpdateColl; $f.Updates | ? { $_.Title -match 'Xbox|360|Xusb' } | % { [void]$u.Add($_) }; if ($u.Count) { $d = $s.CreateUpdateDownloader(); $d.Updates = $u; "download $($d.Download().ResultCode)"; $i = $s.CreateUpdateInstaller(); $i.Updates = $u; "install $($i.Install().ResultCode)" } } catch { "Windows Update: $_" }
-          $hold | Stop-Process
-          & out\DeviceTest.exe pad; $r = $LASTEXITCODE
-          if ($r) { Get-ChildItem C:\Windows\INF\xusb*.inf, C:\Windows\System32\DriverStore\FileRepository\xusb* | % FullName; Get-WindowsCapability -Online | ? Name -like '*xbox*' | % Name; Get-WindowsFeature | ? Name -match 'desktop|wireless' | % Name }
-          exit $r
+          & out\DeviceTest.exe pad

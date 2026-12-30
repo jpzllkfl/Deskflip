@@ -79,6 +79,8 @@ namespace DeskFlip
         public static bool InRange(IPAddress a) { byte[] b = a.GetAddressBytes(); return b.Length == 4 && b[0] == 100 && (b[1] & 0xC0) == 64; }
 
         // True only for another PC signed in to this same account. Shared, tagged and other people's devices don't count.
+        // Phones and tablets count here: anything signed in to your own account.
+        static volatile HashSet<string> devices = new HashSet<string>(); public static bool IsOwn(string ip) { return MyIp != "" && (ip == MyIp || devices.Contains(ip)); }
         public static bool IsMine(string ip) { return MyIp != "" && mine.ContainsKey(ip); }
 
         public static void Refresh()
@@ -97,7 +99,7 @@ namespace DeskFlip
             }
             catch (Exception e) { if (++failures >= 3) Clear("Not answering"); if (failures == 1) Log.Write("Tailscale: " + e.Message); }
         }
-        static void Clear(string why) { mine = new Dictionary<string, TailPc>(); MyIp = Account = ""; State = why; }
+        static void Clear(string why) { mine = new Dictionary<string, TailPc>(); devices = new HashSet<string>(); MyIp = Account = ""; State = why; }
 
         static string V4(object node) { foreach (object o in Json.List(node, "TailscaleIPs")) { string s = o as string; if (s != null && s.IndexOf(':') < 0) return s; } return ""; }
 
@@ -106,15 +108,15 @@ namespace DeskFlip
             object o = Json.Parse(json); if (Json.Text(o, "BackendState") != "Running") { Clear("Signed out or stopped"); return; }
             object self = Json.Get(o, "Self"); string user = Json.Text(self, "UserID");
             if (user == "" || user == "0" || Json.List(self, "Tags").Count > 0) { Clear("This PC isn't signed in as a person"); return; }
-            Dictionary<string, TailPc> l = new Dictionary<string, TailPc>(); Dictionary<string, object> peers = Json.Get(o, "Peer") as Dictionary<string, object>;
+            HashSet<string> all = new HashSet<string>(); Dictionary<string, TailPc> l = new Dictionary<string, TailPc>(); Dictionary<string, object> peers = Json.Get(o, "Peer") as Dictionary<string, object>;
             if (peers != null)
                 foreach (object n in peers.Values)
                 {
-                    if (Json.Text(n, "UserID") != user || Json.List(n, "Tags").Count > 0 || Json.Yes(n, "ShareeNode") || !Json.Text(n, "OS").Equals("windows", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (Json.Text(n, "UserID") != user || Json.List(n, "Tags").Count > 0 || Json.Yes(n, "ShareeNode") ) continue; string own = V4(n), os = Json.Text(n, "OS").ToLowerInvariant(); if (own != "") all.Add(own); if (os != "windows" && os != "linux" && os != "macos") continue;
                     TailPc p = new TailPc(); p.Host = Json.Text(n, "HostName"); p.Ip = V4(n); p.Online = Json.Yes(n, "Online"); int port; if (int.TryParse(Json.Text(n, "SimPort"), out port)) p.Port = port;
                     if (p.Ip != "") l[p.Ip] = p;
                 }
-            mine = l; Account = Json.Text(o, "User", user, "LoginName"); MyIp = V4(self); State = "On";
+            mine = l; devices = all; Account = Json.Text(o, "User", user, "LoginName"); MyIp = V4(self); State = "On";
         }
     }
 }

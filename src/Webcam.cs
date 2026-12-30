@@ -101,7 +101,7 @@ namespace DeskFlip
 
         // ---- the PC with the webcam
 
-        void Say(Peer p, bool on) { Pill x = new Pill(); x.Key = "cam"; x.Pc = p.Name; x.Title = on ? "Your camera is on, for " + p.Name : p.Name + " can use your camera"; x.Detail = on ? "A program there is using it" : "It's off until a program there opens it"; x.Button = "Stop"; x.Do = delegate { Lend(null); }; eng.ShowPill(x); }
+        void Say(Peer p, bool on) { Pill x = new Pill(); x.Key = "cam"; x.Pc = p.Name; x.Title = on ? p.Name + " is using your camera" : p.Name + " can use your camera"; x.Detail = on ? "It's on now" : "Off until a program opens it"; x.Button = "Stop"; x.Do = delegate { Lend(null); }; eng.ShowPill(x); }
         public void Lend(Peer p)
         {
             int j = Interlocked.Increment(ref job); to = p; eng.DropPill("cam"); if (p == null) return; wanted = Environment.TickCount - 100000; Say(p, false); Journal.Write("This PC's camera was lent to " + p.Name);
