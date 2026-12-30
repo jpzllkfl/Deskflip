@@ -1,0 +1,23 @@
+# Keys, mouse and clipboard on Wayland, on Arch Linux, with the kernel's own input devices.
+name: Wayland
+on:
+  workflow_dispatch:
+  push:
+    paths: ['linux/**', 'lite/**', '.github/workflows/wayland.yml']
+permissions:
+  contents: read
+jobs:
+  wayland:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Let programs add input devices
+        run: |
+          sudo apt-get update -q; sudo apt-get install -yq linux-modules-extra-$(uname -r) || true
+          sudo modprobe uinput; sudo modprobe evdev || true; ls -la /dev/uinput /dev/input | head
+      - name: Test on Arch
+        run: |
+          docker run --rm --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/deskflip" archlinux:latest bash -c '
+            pacman -Syu --noconfirm --needed mono sway seatd wev wl-clipboard kwin kscreen xorg-xrandr glib2 dbus procps-ng ttf-dejavu >/tmp/pac.log 2>&1 || { tail -20 /tmp/pac.log; exit 1; }
+            pacman -Q kwin sway mono libinput; cd /deskflip && ./linux/build.sh && ./linux/wayland-test.sh'

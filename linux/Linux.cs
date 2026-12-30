@@ -20,9 +20,28 @@ namespace DeskFlip
             {
                 if ((DateTime.UtcNow - at).TotalSeconds < 2) return new List<Mon>(last); List<Mon> l = new List<Mon>(); string fix = Environment.GetEnvironmentVariable("DESKFLIP_MONITORS");      // "SERIAL:0,0,1920,1080;..." where xrandr can't say
                 if (!string.IsNullOrEmpty(fix)) { foreach (string s in fix.Split(';')) { string[] p = s.Split(':'), r = p[1].Split(','); Mon m = new Mon(); m.Serial = p[0]; m.Bounds = new Rectangle(int.Parse(r[0]), int.Parse(r[1]), int.Parse(r[2]), int.Parse(r[3])); l.Add(m); } }
-                else l = Parse(Sh.Try("xrandr", "--verbose") ?? "", edid);
+                else l = (Kernel.Wayland ? Wayland(edid) : null) ?? Parse(Sh.Try("xrandr", "--verbose") ?? "", edid);
                 l.Sort(delegate(Mon a, Mon b) { int c = a.Bounds.Left.CompareTo(b.Bounds.Left); return c != 0 ? c : a.Bounds.Top.CompareTo(b.Bounds.Top); }); last = l; at = DateTime.UtcNow; return new List<Mon>(l);
             }
+        }
+        // Each Wayland desktop lists its monitors its own way. The serial number is the kernel's to tell, for all of them.
+        static string S(object o, params object[] path) { foreach (object p in path) { Dictionary<string, object> d = o as Dictionary<string, object>; if (d == null || !d.TryGetValue((string)p, out o)) return ""; } return o == null ? "" : Convert.ToString(o, System.Globalization.CultureInfo.InvariantCulture); }
+        static double N(object o, params object[] path) { double v; return double.TryParse(S(o, path), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : 0; }
+        static List<object> L(string json, string key) { try { object o = json == null ? null : Json.Parse(json); if (key != null) { Dictionary<string, object> d = o as Dictionary<string, object>; if (d == null || !d.TryGetValue(key, out o)) return null; } System.Collections.IEnumerable e = o as System.Collections.IEnumerable; if (e == null || o is string) return null; List<object> l = new List<object>(); foreach (object x in e) l.Add(x); return l; } catch { return null; } }
+        public static List<Mon> Wayland(Dictionary<string, string> edid)
+        {
+            List<Mon> l = new List<Mon>(); List<object> a; int q;
+            if ((a = L(Sh.Has("kscreen-doctor") ? Sh.Try("kscreen-doctor", "-j") : null, "outputs")) != null) foreach (object o in a) { if (S(o, "enabled") != "True" || S(o, "connected") != "True") continue; double k = Math.Max(.1, N(o, "scale")); int w = (int)Math.Round(N(o, "size", "width") / k), h = (int)Math.Round(N(o, "size", "height") / k); q = (int)N(o, "rotation"); if ((q == 2 || q == 8) && w > h) { int t = w; w = h; h = t; } Add(l, S(o, "name"), (int)N(o, "pos", "x"), (int)N(o, "pos", "y"), w, h, edid); }
+            if (l.Count == 0 && (a = L(Sh.Has("hyprctl") ? Sh.Try("hyprctl", "monitors -j") : null, null)) != null) foreach (object o in a) { double k = Math.Max(.1, N(o, "scale")); int w = (int)Math.Round(N(o, "width") / k), h = (int)Math.Round(N(o, "height") / k); q = (int)N(o, "transform"); if (q % 2 == 1) { int t = w; w = h; h = t; } Add(l, S(o, "name"), (int)N(o, "x"), (int)N(o, "y"), w, h, edid); }
+            if (l.Count == 0 && (a = L(Sh.Has("swaymsg") && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK")) ? Sh.Try("swaymsg", "-r -t get_outputs") : null, null)) != null) foreach (object o in a) if (S(o, "active") == "True") Add(l, S(o, "name"), (int)N(o, "rect", "x"), (int)N(o, "rect", "y"), (int)N(o, "rect", "width"), (int)N(o, "rect", "height"), edid);
+            // GNOME and the rest: what they tell older programs, which goes by the same names.
+            if (l.Count == 0) foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(Sh.Try("xrandr", "--query") ?? "", @"(?m)^(\S+) connected (?:primary )?(\d+)x(\d+)\+(\d+)\+(\d+)")) Add(l, m.Groups[1].Value, int.Parse(m.Groups[4].Value), int.Parse(m.Groups[5].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), edid);
+            return l.Count == 0 ? null : l;
+        }
+        static void Add(List<Mon> l, string name, int x, int y, int w, int h, Dictionary<string, string> edid)
+        {
+            if (w < 1 || h < 1) return; Mon m = new Mon(); m.Bounds = new Rectangle(x, y, w, h);
+            try { foreach (string d in Directory.GetDirectories("/sys/class/drm", "card*-" + name)) { byte[] b = File.ReadAllBytes(d + "/edid"); if (b.Length < 128) continue; Edid.ParseEdid(b, m); StringBuilder t = new StringBuilder(); for (int i = 0; i < 128; i++) t.Append(b[i].ToString("x2")); edid[m.Serial] = t.ToString(); break; } } catch (IOException) { } l.Add(m);
         }
         public static List<Mon> Parse(string text, Dictionary<string, string> edid)
         {
@@ -62,7 +81,7 @@ namespace DeskFlip
         public X11()
         {
             try { XInitThreads(); d = XOpenDisplay(null); } catch (DllNotFoundException e) { trouble = "Something is missing: " + e.Message + " "; } if (d != IntPtr.Zero) root = XDefaultRootWindow(d); else trouble += "There's no X11 display to work with. Only monitor switching will work.";
-            if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland") trouble = "This is a Wayland session. Monitors will switch, but the keyboard and mouse need an X11 session for now."; if (!Sh.Has("xclip")) trouble += " Install xclip to share the clipboard.";
+            if (!Sh.Has("xclip")) trouble += " Install xclip to share the clipboard.";
         }
         public IMonitorControl Monitors { get { return mons; } } public bool Input { get { return d != IntPtr.Zero; } } public string Trouble { get { return trouble; } } public string NoMonitors { get { return "Is ddcutil installed, and may you use /dev/i2c-*? Try: ddcutil detect"; } }
         static string Esc(string s) { return s.Replace("\\", "\\\\").Replace("\"", "\\\""); }
@@ -77,11 +96,13 @@ namespace DeskFlip
         public bool ClipChanged() { if (d == IntPtr.Zero || !Sh.Has("xclip")) return false; kinds = Sh.Try("xclip", "-selection clipboard -o -t TARGETS") ?? ""; return kinds != "" && !kinds.Contains("x-kde-passwordManagerHint"); }
         public string GetText() { return kinds.Contains("UTF8_STRING") || kinds.Contains("text/plain") ? Sh.Try("xclip", "-selection clipboard -o -t UTF8_STRING") : null; }
         public byte[] GetPng() { if (!kinds.Contains("image/png")) return null; string f = Path.GetTempFileName(); try { return Sh.Try("sh", "-c \"xclip -selection clipboard -o -t image/png > '" + f + "'\"") != null ? File.ReadAllBytes(f) : null; } finally { File.Delete(f); } }
-        public string[] GetFiles() { if (!kinds.Contains("text/uri-list")) return null; List<string> l = new List<string>(); foreach (string s in (Sh.Try("xclip", "-selection clipboard -o -t text/uri-list") ?? "").Split('\n')) { Uri u; if (Uri.TryCreate(s.Trim(), UriKind.Absolute, out u) && u.IsFile) { string p = Uri.UnescapeDataString(u.AbsolutePath); if (File.Exists(p) || Directory.Exists(p)) l.Add(p); } } return l.ToArray(); }
+        public string[] GetFiles() { return kinds.Contains("text/uri-list") ? Paths(Sh.Try("xclip", "-selection clipboard -o -t text/uri-list")) : null; }
+        public static string[] Paths(string t) { List<string> l = new List<string>(); foreach (string s in (t ?? "").Split('\n')) { Uri u; if (Uri.TryCreate(s.Trim(), UriKind.Absolute, out u) && u.IsFile) { string p = Uri.UnescapeDataString(u.AbsolutePath); if (File.Exists(p) || Directory.Exists(p)) l.Add(p); } } return l.ToArray(); }
         // xclip stays behind to answer pastes, so it can't be waited for.
         static bool Put(byte[] b, string kind) { try { ProcessStartInfo i = new ProcessStartInfo("xclip", "-selection clipboard -i" + kind); i.UseShellExecute = false; i.RedirectStandardInput = true; Process p = Process.Start(i); p.StandardInput.BaseStream.Write(b, 0, b.Length); p.StandardInput.Close(); return true; } catch (Exception e) { Log.Write("Clipboard: " + e.Message); return false; } }
         public bool PutText(string s) { return Put(new UTF8Encoding(false).GetBytes(s), ""); } public bool PutPng(byte[] b) { return Put(b, " -t image/png"); }
-        public bool PutFiles(string[] f) { StringBuilder b = new StringBuilder(); foreach (string p in f) b.Append(new Uri("file://" + Uri.EscapeUriString(p).Replace("#", "%23").Replace("?", "%3F")).AbsoluteUri).Append("\r\n"); return Put(Encoding.UTF8.GetBytes(b.ToString()), " -t text/uri-list"); }
+        public bool PutFiles(string[] f) { return Put(Encoding.UTF8.GetBytes(Uris(f)), " -t text/uri-list"); }
+        public static string Uris(string[] f) { StringBuilder b = new StringBuilder(); foreach (string p in f) b.Append(new Uri("file://" + Uri.EscapeUriString(p).Replace("#", "%23").Replace("?", "%3F")).AbsoluteUri).Append("\r\n"); return b.ToString(); }
         // Windows' extended keys, by their second byte, and where Linux keeps them.
         static readonly Dictionary<int, int> ext = new Dictionary<int, int> { { 0x1C, 96 }, { 0x1D, 97 }, { 0x35, 98 }, { 0x37, 99 }, { 0x38, 100 }, { 0x47, 102 }, { 0x48, 103 }, { 0x49, 104 }, { 0x4B, 105 }, { 0x4D, 106 }, { 0x4F, 107 }, { 0x50, 108 }, { 0x51, 109 }, { 0x52, 110 }, { 0x53, 111 }, { 0x5B, 125 }, { 0x5C, 126 }, { 0x5D, 127 }, { 0x20, 113 }, { 0x2E, 114 }, { 0x30, 115 }, { 0x22, 164 }, { 0x19, 163 }, { 0x10, 165 }, { 0x24, 166 }, { 0x45, 69 } };
         public static Dictionary<int, int> Back() { Dictionary<int, int> b = new Dictionary<int, int>(); foreach (KeyValuePair<int, int> k in ext) b[k.Value] = k.Key; return b; }
@@ -108,7 +129,7 @@ namespace DeskFlip
         IntPtr d, root, none; IHands to; volatile bool want; bool have; int cx, cy, mx, my, tries;
         public bool Start(IHands h)
         {
-            if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland") return false; to = h; keep = delegate { return 0; }; XSetErrorHandler(keep); d = XOpenDisplay(null); if (d == IntPtr.Zero) return false; root = XDefaultRootWindow(d); IntPtr b = XCreateBitmapFromData(d, root, new byte[8], 8, 8); none = XCreatePixmapCursor(d, b, b, new byte[16], new byte[16], 0, 0); bool ok; XkbSetDetectableAutoRepeat(d, true, out ok);
+            to = h; keep = delegate { return 0; }; XSetErrorHandler(keep); d = XOpenDisplay(null); if (d == IntPtr.Zero) return false; root = XDefaultRootWindow(d); IntPtr b = XCreateBitmapFromData(d, root, new byte[8], 8, 8); none = XCreatePixmapCursor(d, b, b, new byte[16], new byte[16], 0, 0); bool ok; XkbSetDetectableAutoRepeat(d, true, out ok);
             // Ctrl+Alt and a key, whatever Caps Lock and Num Lock are doing.
             for (int k = 9; k < 128; k++) { int scan; bool ext; if (Scan(k, out scan, out ext) && LiteEngine.HotOf(scan, ext) >= 0) foreach (uint more in new uint[] { 0, 2, 16, 18 }) XGrabKey(d, k, 12 | more, root, false, 1, 1); } XSync(d, false);
             Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "hands"; t.Start(); return true;
@@ -163,7 +184,7 @@ namespace DeskFlip
         [DllImport(C)] static extern bool XCompositeQueryExtension(IntPtr d, out int e, out int r); [DllImport(C)] static extern void XCompositeRedirectWindow(IntPtr d, IntPtr w, int how); delegate int OnErr(IntPtr d, IntPtr e); static OnErr keep; [DllImport(X)] static extern IntPtr XSetErrorHandler(OnErr h);
         readonly IntPtr d, root; readonly bool composite; readonly HashSet<long> redirected = new HashSet<long>(); readonly LinuxMonitors mons = new LinuxMonitors();
         public X11Shots() { keep = delegate { return 0; }; XSetErrorHandler(keep); d = XOpenDisplay(null); if (d == IntPtr.Zero) return; root = XDefaultRootWindow(d); try { int a, b; composite = XCompositeQueryExtension(d, out a, out b); } catch (DllNotFoundException) { } }
-        public string Cant { get { return d == IntPtr.Zero || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" ? "Its windows can only be shown from an X11 session for now." : ""; } }
+        public string Cant { get { return d == IntPtr.Zero || Kernel.Wayland ? "Its windows can only be shown from an X11 session for now." : ""; } }
         byte[] Prop(IntPtr w, string name, out int items) { items = 0; IntPtr t, data; int f; UIntPtr n, left; if (XGetWindowProperty(d, w, XInternAtom(d, name, false), IntPtr.Zero, (IntPtr)65536, false, IntPtr.Zero, out t, out f, out n, out left, out data) != 0 || data == IntPtr.Zero) return null; items = (int)n; byte[] b = new byte[items * (f == 32 ? 8 : f / 8)]; Marshal.Copy(data, b, 0, b.Length); XFree(data); return b; }
         string Title(IntPtr w) { int n; byte[] b = Prop(w, "_NET_WM_NAME", out n); if (b != null && n > 0) return Encoding.UTF8.GetString(b); IntPtr s; if (XFetchName(d, w, out s) != 0 && s != IntPtr.Zero) { string t = Marshal.PtrToStringAnsi(s); XFree(s); return t; } return ""; }
         // The window manager's list, bottom to top. Without a manager, whatever is on the desktop and has a name.
@@ -196,7 +217,7 @@ namespace DeskFlip
         const string OsName = "Linux", StartIt = "systemctl --user enable --now deskflip"; static IDesktop one; public const string Asset = "DeskFlip-linux.zip"; public const bool SwapsQuietly = true;
         public static string Swap(string dir) { string n = Path.Combine(dir, "DeskFlip-linux", "deskflip.exe"), me = System.Reflection.Assembly.GetExecutingAssembly().Location; if (!File.Exists(n)) return "That download isn't what it should be."; File.Copy(n, me + ".new", true); File.Copy(me, me + ".old", true); if (rename(me + ".new", me) != 0) return "Couldn't write to " + me; Directory.Delete(dir, true); return ""; } [DllImport("libc")] static extern int rename(string a, string b);
         public static string Restart() { return Sh.Try("systemctl", "--user restart deskflip") != null ? "Restarted." : "Restart DeskFlip to use it."; }
-        public static IScreens Shots() { return new X11Shots(); } public static IWatch Watch() { return new X11Watch(); } public static IDesktop Desktop() { return one ?? (one = new X11()); } public static void Ready(Config c) { }
-        static int SelfTest() { if (!KeyCheck.Ok()) { Console.WriteLine("The key table is wrong"); return 1; } X11 x = (X11)Desktop(); if (!x.Input) { Console.WriteLine(x.Trouble); return 1; } x.MoveTo(123, 77); Thread.Sleep(100); Console.WriteLine("pointer " + x.At()); return x.At() == new Point(123, 77) ? 0 : 1; }
+        public static IScreens Shots() { return new X11Shots(); } public static IWatch Watch() { return Kernel.Wayland ? (IWatch)new WaylandWatch() : new X11Watch(); } public static IDesktop Desktop() { return one ?? (one = Kernel.Wayland ? (IDesktop)new WaylandDesktop() : new X11()); } public static void Ready(Config c) { }
+        static int SelfTest() { if (!KeyCheck.Ok()) { Console.WriteLine("The key table is wrong"); return 1; } if (Kernel.Wayland) return WaylandCheck.Run(); X11 x = (X11)Desktop(); if (!x.Input) { Console.WriteLine(x.Trouble); return 1; } x.MoveTo(123, 77); Thread.Sleep(100); Console.WriteLine("pointer " + x.At()); return x.At() == new Point(123, 77) ? 0 : 1; }
     }
 }
