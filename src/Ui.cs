@@ -501,7 +501,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             Switch_(R(b, y + h, w, h), "Unlock from other PCs", unlockNote != "" ? unlockNote : Secure.Installed ? Secure.Ready ? "And sign in to it after a restart" : "Starting..." : "Adds a Windows service to this PC", Secure.Installed, false, FlipUnlock);
             y += 2 * h + 24; Label_("On this PC", b, y); y += 28; Surface(R(b, y, w, 4 * h));
             Switch_(R(b, y, w, h), "Dock", "Rest the mouse on the top edge", cfg.Dock, true, delegate { cfg.Dock = !cfg.Dock; }, "dock");
-            Switch_(R(b, y + h, w, h), "Bring stranded windows along", "When this PC gives up a screen", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });
+            Switch_(R(b, y + h, w, h), "Gather windows where I can see them", "When this PC gives up a screen. They go back when it returns.", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });
             Switch_(R(b, y + 2 * h, w, h), "Clipboard history", "Ctrl+Alt+V. In memory only", cfg.History, false, delegate { cfg.History = !cfg.History; if (!cfg.History) eng.Clip.ForgetAll(); }, "history");
             Switch_(R(b, y + 3 * h, w, h), "Notifications", "Send this PC's to the others. Ctrl+Alt+N", cfg.ShareNotes, false, delegate { cfg.ShareNotes = !cfg.ShareNotes; }, "notifications");
             y = ya; Label_("Connection and updates", a, y); y += 28; Surface(R(a, y, w, 2 * h));

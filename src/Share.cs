@@ -44,13 +44,11 @@ namespace DeskFlip
     partial class WindowShare
     {
         class Pin { public string To; public Native.WINDOWPLACEMENT Was; public Put Put = new Put(); public bool Grab, Max; public int Gx, Gy; public Native.RECT At; }
-        class Saved { public Native.WINDOWPLACEMENT Was; public int Slot; public Native.RECT After; public bool HaveAfter; }
 
         readonly Engine eng;
         readonly object gate = new object();
         readonly Dictionary<IntPtr, Pin> pins = new Dictionary<IntPtr, Pin>();
         readonly Dictionary<IntPtr, WindowStream> streams = new Dictionary<IntPtr, WindowStream>();
-        readonly Dictionary<IntPtr, Saved> saved = new Dictionary<IntPtr, Saved>();
         readonly uint myPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         volatile bool stop; IntPtr hovered;
         public volatile int Hot;    // tick of the last input from a shared window
@@ -110,7 +108,7 @@ namespace DeskFlip
                     bool any; lock (gate) any = pins.Count > 0 || streams.Count > 0;
                     if (any && tick % 2 == 0) Reconcile(l);
                     if (launches.Count > 0 && tick % 4 == 0) CatchLaunched();
-                    if (eng.Cfg.BringWindows && tick % 13 == 0) Rescue(l);
+                    if (eng.Cfg.BringWindows && tick % 5 == 0) Rescue(l);
                     if (before != null && tick % 16 == 0) MindTheDesk();
                     if (tick % 16 == 8) Remember(l);
                 }
@@ -155,6 +153,7 @@ namespace DeskFlip
                 if (wrong.Contains(k.H))
                 {
                     moved++; Native.WINDOWPLACEMENT p = k.P; p.flags = 4 | (k.P.flags & 2); p.showCmd = k.P.showCmd == 2 ? 7 : 4; Native.SetWindowPlacement(k.H, ref p);
+                    if (k.P.showCmd != 2 && Native.IsIconic(k.H)) { Native.ShowWindowAsync(k.H, 4); for (int n = 0; n < 20 && Native.IsIconic(k.H); n++) Thread.Sleep(10); if (Native.IsIconic(k.H)) Native.ShowWindowAsync(k.H, 9); }
                     if (k.P.showCmd == 3)
                     {
                         // A maximized window can belong to another screen than the size it goes back to.
@@ -178,7 +177,7 @@ namespace DeskFlip
             if (eng.IsFar(to)) NoteTheDesk(); WindowStream live = null;
             lock (gate)
             {
-                Pin p; saved.Remove(h);
+                Pin p;
                 if (pins.TryGetValue(h, out p) && Layout.Same(p.To, to)) { p.Put = put; p.Grab = grab; streams.TryGetValue(h, out live); }
                 else
                 {
@@ -263,12 +262,13 @@ namespace DeskFlip
             Rectangle b = Bounds(h), to = l.Rects[rect];
             int from = l.IndexAt(Center(b).X, Center(b).Y);
             Rectangle src = from >= 0 ? l.Rects[from] : to;
-            bool max = p.showCmd == 3;
+            bool max = p.showCmd == 3, min = Native.IsIconic(h); if (min) { Rectangle q = Rectangle.FromLTRB(p.normal.Left, p.normal.Top, p.normal.Right, p.normal.Bottom); from = l.IndexAt(Center(q).X, Center(q).Y); src = from >= 0 ? l.Rects[from] : to; }
             Rectangle n = Rectangle.FromLTRB(p.normal.Left, p.normal.Top, p.normal.Right, p.normal.Bottom);
-            if (!max) { Native.RECT r; Native.GetWindowRect(h, out r); n = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom); }
+            if (!max && !min) { Native.RECT r; Native.GetWindowRect(h, out r); n = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom); }
             int w = Math.Min(n.Width, to.Width), hh = Math.Min(n.Height, to.Height);
             int x = Math.Max(to.Left - 8, Math.Min(to.Right - w + 8, to.Left + n.Left - src.Left)), y = Math.Max(to.Top, Math.Min(to.Bottom - hh, to.Top + n.Top - src.Top));
             p.normal.Left = x; p.normal.Top = y; p.normal.Right = x + w; p.normal.Bottom = y + hh;
+            if (min) { p.flags = 4 | (p.flags & 2); p.showCmd = 7; Native.SetWindowPlacement(h, ref p); return; }      // it stays minimized, and opens where you can see it
             p.flags = 4; p.showCmd = 4;
             Native.SetWindowPlacement(h, ref p);
             // Placement can be off by a taskbar at the top or left; position in screen terms to settle it.
@@ -569,47 +569,31 @@ namespace DeskFlip
 
         // ---- windows left behind on a screen that now shows another PC
 
+        // Every window goes to a screen you can see, minimized ones too, so nothing opens where another PC is showing. Their old places are kept in Desks.cs.
+        HashSet<IntPtr> astray = new HashSet<IntPtr>();
         void Rescue(Layout l)
         {
-            lock (gate)
+            if (!l.AnyForeign || !l.OwnAny || Injector.AnyButton || MovingWindow() != IntPtr.Zero) return;
+            int home = -1;
+            for (int i = 0; i < l.Rects.Length; i++) if (l.SlotOf[i] >= 0 && l.Mine(l.SlotOf[i])) { home = i; break; }
+            if (home < 0) return;
+            HashSet<IntPtr> lent; lock (gate) lent = new HashSet<IntPtr>(pins.Keys); HashSet<IntPtr> now = new HashSet<IntPtr>(); List<IntPtr> lost = new List<IntPtr>();
+            Native.EnumWindows(delegate(IntPtr h, IntPtr z)
             {
-                foreach (IntPtr h in new List<IntPtr>(saved.Keys))
-                {
-                    Saved s = saved[h];
-                    if (!Native.IsWindow(h)) { saved.Remove(h); continue; }
-                    if (!s.HaveAfter) { Native.GetWindowRect(h, out s.After); s.HaveAfter = true; continue; }
-                    if (l.RectOfSlot(s.Slot) < 0 || !l.Mine(s.Slot)) continue;
-                    // Ours again. Put it back unless the user has moved it since.
-                    Native.RECT now; Native.GetWindowRect(h, out now);
-                    saved.Remove(h);
-                    if (now.Left != s.After.Left || now.Top != s.After.Top || now.Right != s.After.Right || now.Bottom != s.After.Bottom) continue;
-                    Native.WINDOWPLACEMENT p = s.Was; bool max = p.showCmd == 3; p.flags = 4; p.showCmd = 4;
-                    Native.SetWindowPlacement(h, ref p);
-                    if (max) Native.ShowWindowAsync(h, 3);
-                }
-                if (!l.AnyForeign || !l.OwnAny || Injector.AnyButton || MovingWindow() != IntPtr.Zero) return;
-                int home = -1;
-                for (int i = 0; i < l.Rects.Length; i++) if (l.SlotOf[i] >= 0 && l.Mine(l.SlotOf[i])) { home = i; break; }
-                if (home < 0) return;
-                List<IntPtr> lost = new List<IntPtr>();
-                Native.EnumWindows(delegate(IntPtr h, IntPtr z)
-                {
-                    if (pins.ContainsKey(h) || saved.ContainsKey(h) || !IsApp(h) || Native.IsIconic(h) || Native.IsHungAppWindow(h)) return true;
-                    Point c = Center(Bounds(h));
-                    int s = l.SlotAt(c.X, c.Y);
-                    if (s >= 0 && !l.Mine(s)) lost.Add(h);
-                    return true;
-                }, IntPtr.Zero);
-                foreach (IntPtr h in lost)
-                {
-                    Saved s = new Saved(); s.Was = Placement(h);
-                    Point c = Center(Bounds(h)); s.Slot = l.SlotAt(c.X, c.Y);
-                    saved[h] = s;
-                    MoveTo(h, l, home);
-                }
-                if (lost.Count > 0) Log.Write("Brought " + lost.Count + " window(s) over from a screen given away");
-            }
+                if (lent.Contains(h) || !Native.IsWindowVisible(h) || !Ours(h) && !IsDialog(h, lent) || Native.IsHungAppWindow(h)) return true;
+                Rectangle b = Bounds(h); if (Native.IsIconic(h)) { Native.RECT n = Placement(h).normal; b = Rectangle.FromLTRB(n.Left, n.Top, n.Right, n.Bottom); }
+                Point c = Center(b); int s = l.SlotAt(c.X, c.Y);
+                if (s < 0 || l.Mine(s)) return true;
+                now.Add(h); if (astray.Contains(h)) lost.Add(h);      // seen there twice, so it isn't just on its way to the other PC
+                return true;
+            }, IntPtr.Zero);
+            astray = now; lock (gate) lost.RemoveAll(delegate(IntPtr h) { return pins.ContainsKey(h); });
+            for (int i = lost.Count - 1; i >= 0; i--) MoveTo(lost[i], l, home);      // from the back to the front, so they overlap as they did
+            if (lost.Count > 0) Log.Write("Brought " + lost.Count + (lost.Count == 1 ? " window" : " windows") + " over from a screen given away");
         }
+        // A program's window, or one from another PC that's shown here.
+        bool Ours(IntPtr h) { return IsApp(h) || eng.Portals != null && eng.Portals.Holds(h); }
+        bool IsDialog(IntPtr h, HashSet<IntPtr> lent) { IntPtr o = Native.GetWindow(h, 4); if (o == IntPtr.Zero || (Native.GetWindowLong(h, -16) & 0xC00000) != 0xC00000 || Cloaked(h)) return false; uint pid; Native.GetWindowThreadProcessId(h, out pid); return pid != myPid && !lent.Contains(Native.GetAncestor(h, 3)) && !lent.Contains(o); }
     }
 
     unsafe class WindowStream

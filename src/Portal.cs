@@ -24,6 +24,7 @@ namespace DeskFlip
 
         public PortalHost(Engine e, Action<Action> onUi) { eng = e; ui = onUi; }
         public static string Key(string pc, long id) { return pc.ToLowerInvariant() + "/" + id; }
+        public bool Holds(IntPtr h) { lock (all) foreach (Portal p in all.Values) if (p.Hwnd == h) return !p.Popup && !p.Screen_; return false; }
         public void Remember(string key, Rectangle r) { lock (all) spots[key] = r; }
         public Rectangle LastSpot(string key) { lock (all) { Rectangle r; return spots.TryGetValue(key, out r) ? r : Rectangle.Empty; } }
 

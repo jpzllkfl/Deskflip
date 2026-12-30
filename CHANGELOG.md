@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.5.1
+
+- **Split the desk and every window comes to the screen you can still see**, on both PCs. That now includes minimized windows, dialogs, windows from another PC, and anything that opens later.
+- **Two screens and one screen each keep their own arrangement.** Tidy the windows on one screen however you like. With both screens back, everything is exactly as it was there, and splitting again brings back the one-screen arrangement.
+- A window you'd carried over to the other PC comes home when that PC leaves the monitors, and goes out again when you split again.
+
 ## 5.5.0
 
 - **Your windows are where you left them when a PC gets its screens back.** Switching a monitor to another PC can look like unplugging it, and Windows then squeezes every window onto what's left. DeskFlip now remembers each window's place, size and order for every set of screens, and puts them back, also when they were maximized or minimized. A window you moved in the meantime stays where you put it.
