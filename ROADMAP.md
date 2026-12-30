@@ -29,13 +29,13 @@ Everything is tested by machines: Windows, Linux and Mac on GitHub, and a simula
 
 ## What free can't do
 
-- **Remove the "unknown publisher" warning.** Windows trusts only certificates from paid authorities. The [SignPath Foundation](https://signpath.org) signs open-source projects for nothing, but the project needs an open-source licence first.
+- **Remove the "unknown publisher" warning.** Windows trusts only certificates from paid authorities. The [SignPath Foundation](https://signpath.org) signs open-source projects for nothing, if it accepts them.
 - **Put an app in Apple's App Store, or skip macOS's warnings.** Both need a paid developer account. The home-screen app and the steps in the Mac readme get round it.
 
 ## Waiting on a decision
 
 - **Signed updates.** The code is in, and it costs nothing. Create the key once, see [Releasing](docs/releasing.md).
-- **A licence**, before others can use or add to the code.
+- **Free code signing.** The project has the open-source licence that SignPath asks for, so it can apply.
 
 ## Not planned
 

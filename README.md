@@ -190,4 +190,4 @@ There's nothing to install. `build.cmd` uses the C# compiler that's already in W
 
 ## Licence
 
-No licence has been chosen yet, so all rights are reserved for now.
+[MIT](LICENSE). Use it, change it and share it, as long as the notice stays with it.
