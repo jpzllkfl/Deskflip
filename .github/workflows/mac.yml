@@ -1,0 +1,23 @@
+# The Mac version on whichever kinds of Mac are free. GitHub is sometimes short of the newest ones.
+name: Mac
+on:
+  workflow_dispatch:
+  push:
+    paths: ['mac/**', 'lite/**', '.github/workflows/mac.yml']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build and test
+        run: |
+          A=arm64; [ "$(uname -m)" = x86_64 ] && A=x64
+          ./mac/build.sh $A
+          ./mac/test.sh out/DeskFlip-$A.app/Contents/MacOS/deskflip
