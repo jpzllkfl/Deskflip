@@ -1,0 +1,23 @@
+# Windows are where you left them after a monitor has gone and come back.
+name: Desks
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Desks.cs', 'src/Share.cs', 'tests/DeskTest.cs', '.github/workflows/desks.yml']
+permissions:
+  contents: read
+jobs:
+  desks:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Take the screen away and give it back
+        shell: cmd
+        run: |
+          mkdir out
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.DeskTest /out:out\DeskTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\DeskTest.cs || exit /b 1
+          out\DeskTest.exe
+          set R=%ERRORLEVEL%
+          type "%TEMP%\DeskFlipDesks\deskflip.log"
+          exit /b %R%

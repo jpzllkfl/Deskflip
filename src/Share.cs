@@ -41,7 +41,7 @@ namespace DeskFlip
         }
     }
 
-    class WindowShare
+    partial class WindowShare
     {
         class Pin { public string To; public Native.WINDOWPLACEMENT Was; public Put Put = new Put(); public bool Grab, Max; public int Gx, Gy; public Native.RECT At; }
         class Saved { public Native.WINDOWPLACEMENT Was; public int Slot; public Native.RECT After; public bool HaveAfter; }
@@ -112,6 +112,7 @@ namespace DeskFlip
                     if (launches.Count > 0 && tick % 4 == 0) CatchLaunched();
                     if (eng.Cfg.BringWindows && tick % 13 == 0) Rescue(l);
                     if (before != null && tick % 16 == 0) MindTheDesk();
+                    if (tick % 16 == 8) Remember(l);
                 }
                 catch (Exception e) { Log.Write("windows: " + e.Message); }
                 tick++;
@@ -123,12 +124,12 @@ namespace DeskFlip
         // Every window's place is noted before the first one is touched, and put back when the distant PC has gone or somebody sits down here.
 
         class Kept { public IntPtr H; public Native.WINDOWPLACEMENT P; public Native.RECT R; }
-        List<Kept> before; int farAt;
+        List<Kept> before; int farAt; string beforeOn = "";
         void NoteTheDesk()
         {
             farAt = Environment.TickCount; if (before != null) return; List<Kept> l = new List<Kept>();
             Native.EnumWindows(delegate(IntPtr h, IntPtr z) { Pin p; bool lent; lock (gate) lent = pins.TryGetValue(h, out p); if (IsApp(h) && !lent) { Kept k = new Kept(); k.H = h; k.P = Placement(h); Native.GetWindowRect(h, out k.R); l.Add(k); } return true; }, IntPtr.Zero);
-            before = l;
+            before = l; beforeOn = Desk(eng.CurrentLayout);
         }
         void MindTheDesk()
         {
@@ -140,19 +141,31 @@ namespace DeskFlip
             List<Kept> l = before; before = null; if (l == null) return;
             // Otherwise they'd set off again as soon as that PC is back.
             lock (gate) foreach (IntPtr h in new List<IntPtr>(pins.Keys)) { Peer p = eng.Net.Find(pins[h].To); if (p == null && !eng.CurrentLayout.Shows(pins[h].To) || p != null && !eng.IsNear(p)) { WindowStream w; if (streams.TryGetValue(h, out w)) { w.Stop(); streams.Remove(h); } pins.Remove(h); } }
-            int moved = 0;
+            // Its screens have changed since: these places are for when they're back.
+            if (Desk(eng.CurrentLayout) != beforeOn) { if (beforeOn != "") lock (desks) desks[beforeOn] = l; return; }
+            PutAllBack(l, false);
+        }
+        int PutAllBack(List<Kept> l, bool carefully)
+        {
+            int moved = 0; HashSet<IntPtr> wrong = new HashSet<IntPtr>(); foreach (Kept k in l) if (Native.IsWindow(k.H) && Native.IsWindowVisible(k.H) && Moved(k)) wrong.Add(k.H); if (wrong.Count == 0) return 0; IntPtr top = Native.GetForegroundWindow(); bool busy = carefully && Engine.IdleSeconds(eng.InputHook) < 2;
             for (int i = l.Count - 1; i >= 0; i--)
             {
                 Kept k = l[i]; if (!Native.IsWindow(k.H) || !Native.IsWindowVisible(k.H)) continue; Pin pin; lock (gate) if (pins.TryGetValue(k.H, out pin)) continue;
-                Native.WINDOWPLACEMENT now = Placement(k.H); Native.RECT r; Native.GetWindowRect(k.H, out r);
-                if (now.showCmd != k.P.showCmd || k.P.showCmd != 2 && (r.Left != k.R.Left || r.Top != k.R.Top || r.Right != k.R.Right || r.Bottom != k.R.Bottom))
+                if (Native.IsHungAppWindow(k.H) || busy && k.H == top) continue;      // the one being used right now is left alone
+                if (wrong.Contains(k.H))
                 {
-                    moved++; Native.WINDOWPLACEMENT p = k.P; p.flags = 4 | (k.P.flags & 2); p.showCmd = k.P.showCmd == 2 ? 7 : 4; Native.SetWindowPlacement(k.H, ref p); if (k.P.showCmd == 3) Native.ShowWindowAsync(k.H, 3);
+                    moved++; Native.WINDOWPLACEMENT p = k.P; p.flags = 4 | (k.P.flags & 2); p.showCmd = k.P.showCmd == 2 ? 7 : 4; Native.SetWindowPlacement(k.H, ref p);
+                    if (k.P.showCmd == 3)
+                    {
+                        // A maximized window can belong to another screen than the size it goes back to.
+                        Layout on = eng.CurrentLayout; Point c = new Point((k.R.Left + k.R.Right) / 2, (k.R.Top + k.R.Bottom) / 2), n = Center(Bounds(k.H)); int at = on.IndexAt(c.X, c.Y); if (at >= 0 && at != on.IndexAt(n.X, n.Y)) Native.SetWindowPos(k.H, IntPtr.Zero, on.Rects[at].Left + 40, on.Rects[at].Top + 40, 0, 0, 0x4015); Native.ShowWindowAsync(k.H, 3);
+                    }
+                    else if (k.P.showCmd == 2) { if (!Native.IsIconic(k.H)) Native.ShowWindowAsync(k.H, 7); }
                     else if (k.P.showCmd == 1) Native.SetWindowPos(k.H, IntPtr.Zero, k.R.Left, k.R.Top, k.R.Right - k.R.Left, k.R.Bottom - k.R.Top, 0x4014);      // also when it was snapped to half the screen
                 }
                 if (k.P.showCmd != 2) Native.SetWindowPos(k.H, IntPtr.Zero, 0, 0, 0, 0, 0x4013);      // from the back to the front, so they overlap as they did
             }
-            if (moved > 0) Log.Write("Put " + moved + (moved == 1 ? " window" : " windows") + " back where you left them");
+            if (moved > 0) Log.Write("Put " + moved + (moved == 1 ? " window" : " windows") + " back where you left them"); return moved;
         }
 
         // ---- lending windows out and getting them back

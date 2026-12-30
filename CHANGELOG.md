@@ -2,6 +2,7 @@
 
 ## 5.5.0
 
+- **Your windows are where you left them when a PC gets its screens back.** Switching a monitor to another PC can look like unplugging it, and Windows then squeezes every window onto what's left. DeskFlip now remembers each window's place, size and order for every set of screens, and puts them back, also when they were maximized or minimized. A window you moved in the meantime stays where you put it.
 - **Linux: show another PC's windows here.** Press Ctrl+Alt+0, or start DeskFlip from the menu, and pick a window from any of your PCs. It opens as a normal window with your desktop's own title bar, and you can type in it, open its menus, move it and resize it. A PC's whole screen works too. No Windows PC is needed.
 - **Linux with KDE Plasma on Wayland: its windows on your other PCs.** Menus and dialogs come along, and a screen scaled to 150% or 200% arrives sharp. Other Wayland desktops can show windows from other PCs, but can't lend their own yet.
 - Closing one of those windows only puts it away. The program stays open on its own PC.
