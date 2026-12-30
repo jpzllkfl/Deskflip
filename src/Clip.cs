@@ -273,8 +273,14 @@ readonly Dictionary<string, In> parked = new Dictionary<string, In>();
         }
 
         // ---- receiving, one transfer at a time per PC
-        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files; public string Dir, Token = "", Clip = "", From = ""; public FileStream Open; public Move Progress; public int Begun = -1; public long Pos; public List<string> Top = new List<string>(); }
+        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files, Bad; public string Dir, Token = "", Clip = "", From = ""; public FileStream Open; public Move Progress; public int Begun = -1; public long Pos; public List<string> Top = new List<string>(); }
         readonly Dictionary<Peer, In> incoming = new Dictionary<Peer, In>();
+
+        // A virus scanner may be looking at the empty file that was there. That's no reason to give up, or to lose the connection.
+        static FileStream Fresh(string f)
+        {
+            for (int n = 0; ; n++) try { return new FileStream(f, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); } catch (IOException) { if (n >= 20) throw; Thread.Sleep(50); }
+        }
 
         public void OnBulk(Peer p, Msg t, BinaryReader r)
         {
@@ -290,6 +296,8 @@ readonly Dictionary<string, In> parked = new Dictionary<string, In>();
             {
                 if (i != null && i.Open != null) i.Open.Dispose();
                 i = new In(); i.Id = id; i.From = p.Name; i.Want = r.ReadInt64(); i.Files = r.ReadBoolean(); i.Total = r.ReadInt64(); i.Token = r.ReadString(); if (r.BaseStream.Position < r.BaseStream.Length) i.Clip = r.ReadString(); if (i.Token != "" && (SafeRelative(i.Token) == null || i.Token.IndexOf('\\') >= 0)) return;
+                // The files can overtake the message that says what they're for, which comes over the other connection.
+                if (i.Token != "" && eng.Hands != null) eng.Hands.Expect(i.Token);
                 if (!eng.Trust.Can(p, i.Token == "" ? May.WriteClip : May.Files) || i.Files && !eng.Trust.Can(p, May.Files) || !cfg.ShareClipboard && i.Token == "" || i.Files && !cfg.ShareFiles || i.Want > 100 << 20 || i.Total > (long)cfg.MaxFileMB << 20) i = null;
                 else if (i.Files)
                 {
@@ -308,18 +316,18 @@ readonly Dictionary<string, In> parked = new Dictionary<string, In>();
                 i.Begun++; i.Pos = 0; if (rel == null || !i.Files) return;
                 string full = Path.Combine(i.Dir, rel);
                 if (rel.IndexOf('\\') < 0) i.Top.Add(full);
-                if (dir) Directory.CreateDirectory(full); else i.Open = new FileStream(full, FileMode.Create, FileAccess.Write);
+                if (dir) Directory.CreateDirectory(full); else try { i.Open = Fresh(full); } catch (Exception e) { i.Bad = true; Log.Write("Files from " + p.Name + ": " + e.Message); }
             }
             else if (t == Msg.FilePart)
             {
                 int n = r.ReadInt32(); i.Got += n; if (i.Progress != null) i.Progress.Step(n);
-                if (i.Open != null && i.Got <= i.Total + (64 << 20)) { i.Open.Write(r.ReadBytes(n), 0, n); } i.Pos += n;
+                if (i.Open != null && i.Got <= i.Total + (64 << 20)) try { i.Open.Write(r.ReadBytes(n), 0, n); } catch (IOException e) { i.Bad = true; Log.Write("Files from " + p.Name + ": " + e.Message); try { i.Open.Dispose(); } catch { } i.Open = null; } i.Pos += n;
             }
             else if (t == Msg.ClipEnd)
             {
                 if (i.Open != null) { i.Open.Dispose(); i.Open = null; }
                 lock (incoming) incoming.Remove(p); if (i.Progress != null) i.Progress.End(); r.ReadString();
-                if (!r.ReadBoolean()) { if (i.Token != "" && eng.Hands != null) eng.Hands.Arrived(i.Token, false); if (i.Files) { try { Directory.Delete(i.Dir, true); } catch { } eng.Hud("Stopped copying from " + p.Name, "Nothing was kept.", false); } return; }
+                if (!r.ReadBoolean() || i.Bad) { if (i.Token != "" && eng.Hands != null) eng.Hands.Arrived(i.Token, false); if (i.Files) { try { Directory.Delete(i.Dir, true); } catch { } eng.Hud("Stopped copying from " + p.Name, "Nothing was kept.", false); } return; }
                 if (i.Token != "" && eng.Hands != null && eng.Hands.Arrived(i.Token, true)) return;
                 In done = i;
                 ui.BeginInvoke((Action)delegate { bool ok = false; try { Put(done, p); ok = true; } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } if (done.Clip != "") { Packet a = new Packet(Msg.ClipGot); a.W.Write(done.Clip); a.W.Write(ok); p.Send(a); } });

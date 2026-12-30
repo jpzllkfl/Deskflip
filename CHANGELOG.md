@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.2.1
+
+- **Drop a file into another PC's window.** Drag a file from this PC onto a window that belongs to another one, such as a chat in its browser, and let go. The file is copied over and lands in that program. Before, the drop often never finished.
+- Change your mind and drag it back out, and nothing is sent to that program.
+- **A mouse button or key could stay stuck down** if you let go at the moment DeskFlip was refreshing its hold on the mouse and keyboard. It now waits until nothing is held.
+- A small file could arrive before the PC was told what it was for, which stopped the drop and briefly disconnected the two PCs.
+- A full disk, or a virus scanner looking at a file as it arrives, no longer disconnects the PCs.
+
 ## 5.2.0
 
 - **Use one PC's webcam on another.** Turn on **Camera** on a PC's page, and programs there can pick **DeskFlip Camera**. The webcam only switches on while a program is using it. That PC needs Windows 11, and no driver.

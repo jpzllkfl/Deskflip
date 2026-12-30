@@ -420,10 +420,13 @@ namespace DeskFlip
         public bool Pressed { get { return buttons > 0 || waiting || framePress != 0; } }
         public int PressId { get { return Injector.PressCount; } }
         // The files are over there now, held at this same spot; from here on, this window passes on the moves and the drop.
-        public Point TakeOver() { Point p = Point.Empty; Invoke((Action)delegate { WindowShare.Raise(Hwnd, false); p = Spot(); buttons = 1; Capture = true; }); return p; }
+        // Files from here are held over this window. Ending the drag they were in sends a button-up of its own, which may turn up here
+        // late and isn't the person's. told: somebody will call Released when the real one comes.
+        public Point TakeOver(bool told) { Point p = Point.Empty; Invoke((Action)delegate { WindowShare.Raise(Hwnd, false); p = Spot(); buttons = 1; Capture = true; carrying = told ? 2 : 1; carriedAt = Environment.TickCount; }); return p; }
+        int carrying, carriedAt;
         // The button as far as Windows here knows is already up, so its real release may never reach this window.
-        public void Released() { try { BeginInvoke((Action)delegate { if (buttons > 0) Btn(4, 0, false); }); } catch { } }
-        public void LetGo() { try { Invoke((Action)delegate { buttons = 0; Capture = false; }); } catch { } }
+        public void Released() { try { BeginInvoke((Action)delegate { carrying = 0; if (buttons > 0) Btn(4, 0, false); }); } catch { } }
+        public void LetGo() { try { Invoke((Action)delegate { carrying = 0; buttons = 0; Capture = false; }); } catch { } }
 
         void Btn(uint flag, uint data, bool down)
         {
@@ -512,7 +515,7 @@ namespace DeskFlip
                 case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } Send(Msg.WinMouse, delegate(BinaryWriter w) { w.Write(p.X); w.Write(p.Y); }); return; }
                 case 0x201: LeftDown(false); return;
                 case 0x203: LeftDown(true); return;
-                case 0x202: if (waiting) waitingUp = true; else Release(); return;
+                case 0x202: if (carrying == 2 || carrying == 1 && unchecked(Environment.TickCount - carriedAt) < 300) return; carrying = 0; if (waiting) waitingUp = true; else Release(); return;
                 case 0x204: case 0x206: if (!Popup) Activate(); Btn(8, 0, true); return;
                 case 0x205: Btn(16, 0, false); return;
                 case 0x207: case 0x209: Btn(32, 0, true); return;

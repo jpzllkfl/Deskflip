@@ -24,4 +24,7 @@ jobs:
           $h = if (Test-Path out\DeskFlipHand.exe) { 'out\DeskFlipHand.exe' } else { 'out\DeskFlip.exe' }
           & out\ChromeDrop.exe $h $c late
           & out\ChromeDrop.exe $h $c
+          $one = $LASTEXITCODE
+          & out\ChromeDrop.exe $h $c keyboard
+          if ($one) { exit $one }
           exit $LASTEXITCODE

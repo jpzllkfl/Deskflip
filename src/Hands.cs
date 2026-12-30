@@ -37,7 +37,8 @@ namespace DeskFlip
         void Loop()
         {
             int fails = 0;
-            while (!stop && fails < 6)
+            // Right after signing in there may be no desktop yet to borrow an identity from, so it keeps asking.
+            while (!stop)
             {
                 try
                 {
@@ -55,9 +56,9 @@ namespace DeskFlip
                     to = new BinaryWriter(pipe, Encoding.UTF8); BinaryReader r = new BinaryReader(pipe, Encoding.UTF8); fails = 0;
                     while (!stop) Heard(r);
                 }
-                catch (Exception e) { if (!stop) { Log.Write("Drag helper: " + e.Message); fails++; } }
+                catch (Exception e) { if (!stop) { if (fails < 3 || fails % 40 == 0) Log.Write("Drag helper: " + e.Message); fails++; } }
                 to = null; try { pipe.Dispose(); } catch { }
-                if (!stop) Thread.Sleep(1500);
+                if (!stop) Thread.Sleep(Math.Min(10000, 1500 * Math.Max(1, fails)));
             }
         }
 
@@ -76,7 +77,11 @@ namespace DeskFlip
                 if (w != null) ThreadPool.QueueUserWorkItem(delegate { try { w(f); } catch (Exception e) { Log.Write("Drag: " + e.Message); } });
             }
             else if (h == Hand.Up) { ManualResetEvent u = up; if (u != null) u.Set(); }
-            else if (h == Hand.Done) { bool landed = r.ReadBoolean(); Log.Write("Dropped files " + (landed ? "landed" : "were let go")); }
+            else if (h == Hand.Done)
+            {
+                bool landed = r.ReadBoolean(); Log.Write("Dropped files " + (landed ? "landed" : "were let go")); Load l = live; Peer f = liveFrom; live = null;
+                if (!landed && l != null && f != null && !f.Closed) eng.Tell1(f, "That window didn't take it", What(l.Paths) + " can't be dropped at that spot.");
+            }
         }
 
         // ---- catching
@@ -100,14 +105,20 @@ namespace DeskFlip
         static void Release(bool raw) { Injector.Escape(); Thread.Sleep(30); if (raw) Injector.ForceLeftUp(); else Injector.ReleaseAll(); }
 
         int triedEdge = -1, triedPortal = -1, triedOut = -1;
+        volatile Load live; volatile Peer liveFrom;             // files from another PC, being held over a window here
+        volatile string[] lent; volatile Portal lentTo; int lentPress;         // files from here, being held over another PC's window
+        static string What(IList<string> f) { return f.Count == 1 ? Path.GetFileName(f[0].TrimEnd('\\')) : f.Count + " items"; }
+        // A busy program can miss the first look, so one press gets a few.
+        int looks, looksPress = -1, looked;
+        void Missed(ref int tried) { int press = Injector.PressCount; if (looksPress != press) { looksPress = press; looks = 0; } looked = Environment.TickCount; if (++looks < 5) tried = -1; }
 
         // At the gap between two PCs' screens, with something held that isn't a window.
         public void AtEdge(string pc, Action cross)
         {
-            int press = Injector.PressCount; if (press == triedEdge) return; triedEdge = press;
+            int press = Injector.PressCount; if (press == triedEdge || press == looksPress && unchecked(Environment.TickCount - looked) < 300) return; triedEdge = press;
             Catch(delegate(string[] files)
             {
-                if (files == null || files.Length == 0) return;
+                if (files == null || files.Length == 0) { Missed(ref triedEdge); return; }
                 bool raw = eng.Direct; Release(raw); cross(); Give(eng.Net.Find(pc), files, Msg.Carry, null);
             });
         }
@@ -121,7 +132,7 @@ namespace DeskFlip
                 Thread.Sleep(40);
                 try
                 {
-                    if (to == null || !Held() || Injector.PressCount == triedPortal) continue;
+                    if (to == null || !Held() || Injector.PressCount == triedPortal || Injector.PressCount == looksPress && unchecked(Environment.TickCount - looked) < 300) continue;
                     Native.POINT c; Native.GetCursorPos(out c);
                     string pc = DockPc == null ? null : DockPc(new Point(c.X, c.Y));
                     if (pc != null)
@@ -132,7 +143,7 @@ namespace DeskFlip
                         triedPortal = Injector.PressCount; string to_ = pc;
                         Catch(delegate(string[] f)
                         {
-                            Peer q = eng.Net.Find(to_); if (f == null || f.Length == 0 || q == null) return; Release(eng.Direct); string what = f.Length == 1 ? Path.GetFileName(f[0]) : f.Length + " items";
+                            Peer q = eng.Net.Find(to_); if (f == null || f.Length == 0) { Missed(ref triedPortal); return; } if (q == null) return; Release(eng.Direct); string what = f.Length == 1 ? Path.GetFileName(f[0]) : f.Length + " items";
                             // Nothing leaves until the button comes up over the tile; moving off it first calls it off.
                             if (eng.InputHook != null && eng.InputHook.LeftHeld)
                             {
@@ -149,9 +160,11 @@ namespace DeskFlip
                     triedPortal = Injector.PressCount;
                     Catch(delegate(string[] f)
                     {
-                        if (f == null || f.Length == 0) return;
-                        Release(eng.Direct); Point at = p.TakeOver(); Give(p.From, f, Msg.CarryIn, delegate(BinaryWriter w) { w.Write(p.Id); w.Write(at.X); w.Write(at.Y); });
-                        Hook k = eng.InputHook; if (k != null) { while (k.LeftHeld && !stop) Thread.Sleep(10); Thread.Sleep(40); p.Released(); }
+                        if (f == null || f.Length == 0) { Missed(ref triedPortal); return; }
+                        lent = f; lentTo = p; lentPress = Injector.PressCount; Injector.LeftLost = false; Release(eng.Direct); Point at = p.TakeOver(eng.InputHook != null || !eng.Direct); eng.Hud("Let go to drop it on " + p.From.Name, What(f), false); Give(p.From, f, Msg.CarryIn, delegate(BinaryWriter w) { w.Write(p.Id); w.Write(at.X); w.Write(at.Y); });
+                        Hook k = eng.InputHook;
+                        // With the mouse plugged into another PC, its button comes up as a message, for a press that's already over here.
+                        if (k != null || !eng.Direct) Follow(p, k);
                     });
                 }
                 catch (Exception e) { Log.Write("Drags: " + e.Message); }
@@ -159,8 +172,31 @@ namespace DeskFlip
         }
         bool Held() { return eng.InputHook != null ? eng.InputHook.LeftHeld && eng.RemoteTarget == null : Injector.LeftDown || eng.Direct && Native.LeftIsDown; }
 
+        // Until they're let go, or leave the window. As far as Windows here knows the button is already up, so the window itself
+        // hears nothing once the pointer is outside it.
+        void Follow(Portal p, Hook k)
+        {
+            while (!stop && lentTo == p && !p.From.Closed && (k != null ? k.LeftHeld : !Injector.LeftLost))
+            {
+                Native.POINT c; Native.GetCursorPos(out c);
+                if (!Rectangle.Inflate(p.Bounds, 3, 3).Contains(c.X, c.Y)) { LeftPortal(p); return; }
+                Thread.Sleep(10);
+            }
+            lock (loads) { if (lentTo != p) return; lent = null; lentTo = null; }
+            Thread.Sleep(40); p.Released();
+        }
+
         // Something dragged out of another PC's window: ask that PC whether it was files.
-        public void LeftPortal(Portal p) { int press = p.PressId; if (press == triedOut) return; triedOut = press; Packet k = new Packet(Msg.CarryOut); k.W.Write(p.Id); p.From.Send(k); }
+        public void LeftPortal(Portal p)
+        {
+            int press = p.PressId; string[] f;
+            // Files of ours that were only passing over it: that PC lets go, and the drag goes on here with the same files.
+            lock (loads) { f = lentTo == p && lentPress == Injector.PressCount ? lent : null; lent = null; lentTo = null; }
+            if (f == null && press == triedOut) return;
+            triedOut = press; Packet k = new Packet(Msg.CarryOut); k.W.Write(p.Id); p.From.Send(k); if (f == null) return;
+            Load l = new Load(); l.Paths.AddRange(f); l.From = eng.Cfg.Name; l.Id = Interlocked.Increment(ref next);
+            ThreadPool.QueueUserWorkItem(delegate { try { Throw(l, null, p.From); Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(true); }); triedPortal = triedOut = -1; } catch (Exception e) { Log.Write("Carry on: " + e.Message); } });
+        }
 
         // ---- handing over
 
@@ -173,7 +209,7 @@ namespace DeskFlip
             if (more != null) more(k.W); q.Send(k); eng.Clip.SendFiles(q, files, token);
         }
 
-        class Load { public string Dir; public List<string> Paths = new List<string>(); public int Id; public bool Inbox; public string From; }
+        class Load { public string Dir; public List<string> Paths = new List<string>(); public int Id; public bool Inbox; public volatile bool Done; public string From; }
         readonly Dictionary<string, Load> loads = new Dictionary<string, Load>();
 
         public void OnMessage(Peer p, Msg t, BinaryReader r)
@@ -182,6 +218,8 @@ namespace DeskFlip
             if (t == Msg.CarryOut)
             {
                 long id = r.ReadInt64(); if (!eng.Windows.Serves(p)) return;
+                // It's theirs, and it has only left the window again. They carry on with it.
+                if (live != null && liveFrom == p) { live = null; Release(false); return; }
                 Catch(delegate(string[] f) { if (f == null || f.Length == 0) return; Release(false); Give(p, f, Msg.Carry, null); });
                 return;
             }
@@ -204,21 +242,25 @@ namespace DeskFlip
         ManualResetEvent up;
         void Throw(Load l, Point? at, Peer from)
         {
-            if (at != null) { Injector.LeftLost = false; Injector.MoveTo(at.Value.X, at.Value.Y); }
+            if (at != null) { live = l; liveFrom = from; Injector.LeftLost = false; Injector.MoveTo(at.Value.X, at.Value.Y); }
             else
             {
                 for (int i = 0; i < 150 && eng.IsNear(from) && !Theme.Same(eng.Focus, eng.Cfg.Name); i++) Thread.Sleep(10);
                 Portal o = eng.Portals.HoldingFrom(from); if (o != null) { o.LetGo(); Injector.ForceLeftUp(); }
                 Thread.Sleep(15);
             }
+            if (at == null && !eng.StillHeld() && l.Done) { Unpack(l); return; }
             if (at == null && !eng.StillHeld()) { eng.Hud("Files from " + l.From, "They're ready to paste when they've arrived.", false); l.Id = 0; return; }
             up = new ManualResetEvent(false); Native.POINT c; Native.GetCursorPos(out c);
             Say(Hand.Throw, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(c.X); w.Write(c.Y); w.Write(l.Paths.Count); foreach (string s in l.Paths) w.Write(s); });
+            if (l.Done) Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(true); });      // arrived before the helper knew of it
             if (!up.WaitOne(1500)) { Log.Write("Carry: the helper didn't answer"); return; }
             for (int i = 0; i < 30; i++) { Native.GetCursorPos(out c); uint pid; Native.GetWindowThreadProcessId(Native.WindowFromPoint(c), out pid); if (pid == helperPid) break; if (i == 29) { Log.Write("Carry: something is in the way"); return; } Thread.Sleep(15); }
             if (at != null) { Injector.Button(2, 0); if (Injector.LeftLost) { Thread.Sleep(120); Injector.Nudge(); Injector.Button(4, 0); } } else eng.PressForGrab();
             Thread.Sleep(60); Injector.Nudge();
         }
+
+        public void Expect(string token) { for (int i = 0; i < 150 && !stop; i++) { lock (loads) if (loads.ContainsKey(token)) return; Thread.Sleep(20); } }
 
         // Everything has arrived: the drop, if it's waiting, can finish.
         public bool Arrived(string token, bool ok)
@@ -226,7 +268,7 @@ namespace DeskFlip
             Load l; lock (loads) { if (!loads.TryGetValue(token, out l)) return false; loads.Remove(token); }
             if (l.Inbox) { if (ok) Unpack(l); return true; }
             if (l.Id == 0) return !ok;      // let go too early to be a drop; leave them on the clipboard instead
-            Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(ok); }); return true;
+            l.Done = ok; Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(ok); }); return true;
         }
 
         [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);

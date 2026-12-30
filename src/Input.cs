@@ -252,26 +252,33 @@ namespace DeskFlip
             t.Start();
         }
 
-        void Install()
+        int keyCall, mouseCall, keySet, mouseSet; bool anyButton;      // this thread's only
+
+        void Install(bool keys)
         {
-            if (kh != IntPtr.Zero) Native.UnhookWindowsHookEx(kh);
-            if (mh != IntPtr.Zero) Native.UnhookWindowsHookEx(mh);
-            IntPtr mod = Native.GetModuleHandle(null);
-            kh = Native.SetWindowsHookEx(13, kp, mod, 0);
-            mh = Native.SetWindowsHookEx(14, mp, mod, 0);
-            if (kh == IntPtr.Zero || mh == IntPtr.Zero) Log.Write("Couldn't install input hooks, error " + Marshal.GetLastWin32Error());
+            IntPtr mod = Native.GetModuleHandle(null), h;
+            if (keys) { if (kh != IntPtr.Zero) Native.UnhookWindowsHookEx(kh); h = kh = Native.SetWindowsHookEx(13, kp, mod, 0); keySet = Environment.TickCount; }
+            else { if (mh != IntPtr.Zero) Native.UnhookWindowsHookEx(mh); h = mh = Native.SetWindowsHookEx(14, mp, mod, 0); mouseSet = Environment.TickCount; }
+            if (h == IntPtr.Zero) Log.Write("Couldn't install input hooks, error " + Marshal.GetLastWin32Error());
+        }
+
+        // Anything that comes in while a hook is being replaced is missed, and a missed release is a button or key that stays down. So
+        // not while it's in use, which also shows that it works, and only after much longer while something is held.
+        static bool Due(int set, int call, bool down)
+        {
+            int now = Environment.TickCount; return unchecked(now - call) > 2000 && unchecked(now - set) > (down ? 120000 : 30000);
         }
 
         void Loop()
         {
             kp = KeyProc; mp = MouseProc;
-            Install();
+            Install(true); Install(false);
             // Windows drops a hook that was ever too slow and doesn't say so. Refresh it now and then.
-            Native.SetTimer(IntPtr.Zero, UIntPtr.Zero, 30000, IntPtr.Zero);
+            Native.SetTimer(IntPtr.Zero, UIntPtr.Zero, 5000, IntPtr.Zero);
             Native.MSG m;
             while (Native.GetMessage(out m, IntPtr.Zero, 0, 0) > 0)
             {
-                if (m.message == 0x113) Install();
+                if (m.message == 0x113) { bool down = anyButton || held.Count > 0; if (Due(keySet, keyCall, down)) Install(true); if (Due(mouseSet, mouseCall, down)) Install(false); }
                 else { Native.TranslateMessage(ref m); Native.DispatchMessage(ref m); }
             }
         }
@@ -291,6 +298,7 @@ namespace DeskFlip
 
         IntPtr KeyProc(int code, IntPtr w, IntPtr l)
         {
+            keyCall = Environment.TickCount;
             if (code >= 0)
             {
                 try
@@ -351,6 +359,7 @@ namespace DeskFlip
 
         IntPtr MouseProc(int code, IntPtr w, IntPtr l)
         {
+            mouseCall = Environment.TickCount;
             if (code >= 0)
             {
                 try
@@ -393,6 +402,7 @@ namespace DeskFlip
                 if (dx != 0 || dy != 0) t.SendMove(dx, dy);
                 return true;
             }
+            if (flag != 0) anyButton = flag == 2 || flag == 8 || flag == 32 || flag == 128;
             if (flag == 2) { LeftHeld = true; Injector.PressCount++; } else if (flag == 4) LeftHeld = false;
             if (flag != 0)
             {

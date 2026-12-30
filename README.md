@@ -15,7 +15,7 @@
 - **Switches your monitors for real.** DeskFlip tells each monitor to change to another PC's cable. You see that PC directly, at full resolution and refresh rate, with nothing streamed. Give one PC both monitors, or split them any way you like.
 - **Shares one keyboard and mouse.** Push the pointer across the gap between two monitors and you're on the other PC.
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
-- **Moves files between PCs.** Drag them across and drop them on a folder, or on a PC in the dock.
+- **Moves files between PCs.** Drag them across and drop them on a folder, on a PC in the dock, or straight into another PC's window, such as a chat in its browser.
 - **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
 - **Plays another PC's sound here**, if you want it to, and lends it your microphone, webcam or game controller.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.

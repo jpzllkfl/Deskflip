@@ -162,7 +162,7 @@ namespace DeskFlip
             if (t < Msg.ClipBegin || t > Msg.ClipEnd) return; int j = r.ReadInt32(); In i; lock (coming) coming.TryGetValue(p, out i);
             if (t == Msg.ClipBegin)
             {
-                if (i != null && i.Open != null) i.Open.Dispose(); i = new In(); i.Id = j; i.Want = r.ReadInt64(); i.Files = r.ReadBoolean(); i.Total = r.ReadInt64(); i.Token = r.ReadString(); i.Mark = r.ReadString(); bool wanted; lock (inbox) wanted = i.Token == "" || inbox.Contains(i.Token);
+                if (i != null && i.Open != null) i.Open.Dispose(); i = new In(); i.Id = j; i.Want = r.ReadInt64(); i.Files = r.ReadBoolean(); i.Total = r.ReadInt64(); i.Token = r.ReadString(); i.Mark = r.ReadString(); bool wanted = i.Token == ""; for (int n = 0; n < 150 && !wanted; n++) { lock (inbox) wanted = inbox.Contains(i.Token); if (!wanted) Thread.Sleep(20); }      // the files can overtake the message about them
                 if (!wanted || !Trust.Can(p, i.Files || i.Token != "" ? May.Files : May.WriteClip) || i.Token == "" && !Cfg.ShareClipboard || i.Files && !Cfg.ShareFiles || i.Want > 100 << 20 || i.Total > (long)Cfg.MaxFileMB << 20) i = null; else if (i.Files) { i.Dir = Path.Combine(Path.GetTempPath(), "deskflip-" + Environment.UserName, DateTime.Now.ToString("yyyyMMdd-HHmmss") + "-" + j); Directory.CreateDirectory(i.Dir); Program.Private(Path.GetDirectoryName(i.Dir)); }
                 lock (coming) coming[p] = i; return;
             }
