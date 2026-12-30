@@ -787,7 +787,7 @@ namespace DeskFlip
             else if (reels != null && unchecked(Environment.TickCount - filmed) > 20000) { reels.End(); reels = null; }
             Packet reel = changed && !needAll && (peer.State & PcState.Parts) == 0 ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); lastChange = Environment.TickCount; Ship(reel); if (parts.Count == 0) return true; }
             else if (filmer != null && unchecked(Environment.TickCount - filmed) > 500) { filmer.End(); filmer = null; }
-            bool sharpen = false;
+            bool sharpen = false; if (++dbg % 100 == 0) Log.Write("DBG changed " + changed + " parts " + parts.Count + " soft " + Array.FindAll(soft, delegate(bool z) { return z; }).Length + " speed " + (int)road.Speed + " trip " + (int)(road.Trip * 1000) + " since " + (Environment.TickCount - lastChange));
             if (changed) lastChange = Environment.TickCount;
             else if (unchecked(Environment.TickCount - lastChange) > 250) { sharpen = true; if (!Changes(cur, old, gw, gh, true, parts)) return false; }
             else return false;
@@ -821,7 +821,7 @@ namespace DeskFlip
         // The film covers the whole window or screen, where standing still costs next to nothing, but only the parts that changed are drawn from
         // it. The rest stays as sharp as it was, and what did change is made sharp again as soon as it stops.
 
-        int noScroll; Filmer reels; byte[] marks;
+        int dbg; int noScroll; Filmer reels; byte[] marks;
         bool Reel(uint* old, uint* cur, int gw, int gh, List<Rectangle> parts)
         {
             long area = 0; foreach (Rectangle r in parts) area += (long)r.Width * r.Height; double speed = road.Speed;

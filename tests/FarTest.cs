@@ -22,12 +22,12 @@ namespace DeskFlip
 
         class Content : Form
         {
-            readonly Bitmap back = new Bitmap(W, H, PixelFormat.Format32bppRgb), win = new Bitmap(760, 520, PixelFormat.Format32bppRgb), frame = new Bitmap(W, H, PixelFormat.Format32bppRgb); public bool Moving; int began;
+            readonly Bitmap back = new Bitmap(W, H, PixelFormat.Format32bppRgb), win = new Bitmap(760, 520, PixelFormat.Format32bppRgb), frame = new Bitmap(W, H, PixelFormat.Format32bppRgb); public bool Moving; int began, paints;
             public Content()
             {
                 Text = "far content"; FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(0, 0, W, H); SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
                 Page(back, Color.FromArgb(24, 26, 32), Color.Gainsboro, 1); Page(win, Color.White, Color.FromArgb(40, 40, 60), 2);
-                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 15; t.Tick += delegate { string f = Path.Combine(Path.GetTempPath(), "far.moving"); bool m = File.Exists(f); if (m && !Moving) began = Environment.TickCount; if (m || m != Moving) { Moving = m; Invalidate(); } }; t.Start();
+                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 15; t.Tick += delegate { string f = Path.Combine(Path.GetTempPath(), "far.moving"); bool m = File.Exists(f); if (m && !Moving) began = Environment.TickCount; if (!m && Moving) File.WriteAllText(f + ".n", paints.ToString()); if (m && !Moving) paints = 0; if (m || m != Moving) { Moving = m; Invalidate(); } }; t.Start();
             }
             // Words, buttons and a photo-like patch, as a real window has.
             static void Page(Bitmap b, Color paper, Color ink, int seed)
@@ -41,6 +41,7 @@ namespace DeskFlip
             }
             protected override void OnPaint(PaintEventArgs e)
             {
+                paints++;
                 double a = Moving ? unchecked(Environment.TickCount - began) / 700.0 : 0; int x = 420 + (int)(380 * Math.Sin(a)), y = 240 + (int)(170 * Math.Sin(a * 1.37));
                 using (Graphics g = Graphics.FromImage(frame)) { g.DrawImageUnscaled(back, 0, 0); g.DrawImageUnscaled(win, x, y); uint n = Now; for (int i = 0; i < 32; i++) g.FillRectangle((n >> i & 1) != 0 ? Brushes.White : Brushes.Black, i * Q, 0, Q, Q); }
                 e.Graphics.DrawImageUnscaled(frame, 0, 0);
@@ -98,11 +99,11 @@ namespace DeskFlip
                 Engine ex = new Engine(x, Program.MakeMonitors()), ey = new Engine(y, Program.MakeMonitors()); ex.Windows = new WindowShare(ex); ey.Portals = new PortalHost(ey, on); ex.Set(PcState.Video, video); ey.Set(PcState.Video, video); ex.Set(PcState.Parts, true); ey.Set(PcState.Parts, true);
                 ex.Start(); ey.Start(); Peer p = null; for (int i = 0; i < 300 && p == null; i++) { Thread.Sleep(50); p = ex.Net.Find("Here"); } if (p == null) { Console.WriteLine("FAIL they didn't meet"); return 1; } p.Port = port + 3; p.Distant = true; Thread.Sleep(700);
                 uint t0 = Now; ex.Windows.Lend(h, "Here", new Put(), false, 0, 0); Portal w = null; for (int i = 0; i < 400 && w == null; i++) { Thread.Sleep(10); w = ey.Portals.Get(PortalHost.Key("Far", h.ToInt64())); } if (w == null) { Console.WriteLine("FAIL no window"); return 1; }
-                while ((w.At(W - 40, 20) & 0xFFFFFF) != 0x4682B4 && Now - t0 < 15000) Thread.Sleep(5); uint opened = Now - t0; Thread.Sleep(3500);
+                while ((w.At(W - 40, 20) & 0xFFFFFF) != 0x4682B4 && Now - t0 < 15000) Thread.Sleep(5); uint opened = Now - t0; if (opened > 14000) Console.WriteLine("     never sharp: " + (w.At(W - 40, 20) & 0xFFFFFF).ToString("X6")); Thread.Sleep(3500);
                 carried = 0; List<int> start = new List<int>(), lag = new List<int>(); int frames = 0; uint seen = Read(w), began = Now; File.WriteAllText(flag, ""); uint firstAt = 0;
                 while (Now - began < 9000) { uint r = Read(w), n = Now; if (r != seen && n - r < 20000) { seen = r; if (r >= began) { if (firstAt == 0) firstAt = n - began; frames++; } } if (firstAt != 0) (n - began < 1500 ? start : lag).Add((int)(n - seen)); Thread.Sleep(4); }
-                File.Delete(flag); double used = carried * 8 / 9e6; uint stop = Now; Thread.Sleep(6000); start.Sort(); lag.Sort(); int m0 = start.Count == 0 ? 9999 : start[start.Count / 2], m = lag.Count == 0 ? 9999 : lag[lag.Count / 2], m95 = lag.Count == 0 ? 9999 : lag[lag.Count * 95 / 100];
-                bool ok = m <= net[2] && m95 <= net[3]; if (!ok) bad++; Console.WriteLine((ok ? "ok   " : strict ? "FAIL " : "slow ") + net[0] + " ms away at " + net[1] + " Mbit/s: opens in " + opened + " ms; dragging starts showing after " + firstAt + " ms, is " + m0 + " ms behind at first, then " + m + " (worst " + m95 + "), " + (frames / 9.0).ToString("0") + " pictures a second, using " + used.ToString("0.0") + " Mbit/s");
+                File.Delete(flag); double used = carried * 8 / 9e6; Thread.Sleep(6000); string drew = "?"; try { drew = (int.Parse(File.ReadAllText(flag + ".n")) / 9).ToString(); } catch { } start.Sort(); lag.Sort(); int m0 = start.Count == 0 ? 9999 : start[start.Count / 2], m = lag.Count == 0 ? 9999 : lag[lag.Count / 2], m95 = lag.Count == 0 ? 9999 : lag[lag.Count * 95 / 100];
+                bool ok = m <= net[2] && m95 <= net[3]; if (!ok) bad++; Console.WriteLine((ok ? "ok   " : strict ? "FAIL " : "slow ") + net[0] + " ms away at " + net[1] + " Mbit/s: opens in " + opened + " ms; dragging starts showing after " + firstAt + " ms, is " + m0 + " ms behind at first, then " + m + " (worst " + m95 + "), " + (frames / 9.0).ToString("0") + " of " + drew + " pictures a second, using " + used.ToString("0.0") + " Mbit/s");
                 ex.Windows.Stop(); ex.Net.Stop(); ey.Net.Stop(); Thread.Sleep(800); port += 10;
             }
             Console.WriteLine(bad == 0 ? "Distance works" : strict ? "FAIL" : "slow"); return strict ? bad : 0;
