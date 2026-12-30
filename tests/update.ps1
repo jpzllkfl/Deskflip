@@ -11,7 +11,7 @@ $hash = (Get-FileHash "$dir/DeskFlip.zip" -Algorithm SHA256).Hash.ToLower()
 $rsa = [Security.Cryptography.RSA]::Create(2048); $other = [Security.Cryptography.RSA]::Create(2048)
 function Sign($key, $version, $sha) { [Convert]::ToBase64String($key.SignData([Text.Encoding]::UTF8.GetBytes("DeskFlip release`n$version`n$sha`n"), 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1)) }
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-$opt = '/nologo', '/noconfig', '/unsafe+', '/platform:x64', '/target:winexe', '/define:UPDATETEST', '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll', '/r:System.IO.Compression.dll', '/r:System.ServiceProcess.dll /r:System.Xml.dll'
+$opt = '/nologo', '/noconfig', '/unsafe+', '/platform:x64', '/target:winexe', '/define:UPDATETEST', '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Security.dll', '/r:System.IO.Compression.dll', '/r:System.ServiceProcess.dll', '/r:System.Xml.dll'
 function Build($key) {
   $src = "$dir/src"; Remove-Item $src -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item src $src -Recurse; Remove-Item "$app/*" -Recurse -Force -ErrorAction SilentlyContinue
   (Get-Content "$src/Update.cs" -Raw) -replace 'Version = "[\d.]+"', 'Version = "3.9.0"' -replace 'SignKey = ".*?";', "SignKey = `"$key`";" | Set-Content "$src/Update.cs"

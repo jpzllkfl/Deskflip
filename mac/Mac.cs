@@ -129,6 +129,46 @@ namespace DeskFlip
         public string Macs() { List<string> l = new List<string>(); foreach (NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()) if (n.Name.StartsWith("en") && n.OperationalStatus == OperationalStatus.Up) { string m = n.GetPhysicalAddress().ToString(); if (m.Length == 12) l.Add(m); } return string.Join(",", l.ToArray()); }
     }
 
+    // Pictures of windows and screens. macOS asks for permission the first time: Privacy & Security, Screen Recording.
+    class MacShots : IScreens
+    {
+        const string AS = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", CF = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", ObjC = "/usr/lib/libobjc.A.dylib";
+        [DllImport(AS)] static extern IntPtr CGWindowListCopyWindowInfo(uint option, uint rel); [DllImport(AS)] static extern IntPtr CGWindowListCreateImage(Cg.R r, uint option, uint id, uint how); [DllImport(AS)] static extern nint CGImageGetWidth(IntPtr i); [DllImport(AS)] static extern nint CGImageGetHeight(IntPtr i); [DllImport(AS)] static extern nint CGImageGetBytesPerRow(IntPtr i); [DllImport(AS)] static extern nint CGImageGetBitsPerPixel(IntPtr i); [DllImport(AS)] static extern IntPtr CGImageGetDataProvider(IntPtr i); [DllImport(AS)] static extern IntPtr CGDataProviderCopyData(IntPtr p);
+        [DllImport(AS)] [return: MarshalAs(UnmanagedType.I1)] static extern bool CGPreflightScreenCaptureAccess(); [DllImport(AS)] [return: MarshalAs(UnmanagedType.I1)] static extern bool CGRequestScreenCaptureAccess(); [DllImport(CF)] static extern IntPtr CFDataGetBytePtr(IntPtr d); [DllImport(CF)] static extern nint CFDataGetLength(IntPtr d);
+        [DllImport(ObjC)] static extern IntPtr sel_registerName(string n); [DllImport(ObjC)] static extern IntPtr objc_getClass(string n); [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr M0(IntPtr o, IntPtr s); [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr M1(IntPtr o, IntPtr s, IntPtr a); [DllImport(ObjC, EntryPoint = "objc_msgSend")] static extern IntPtr MS(IntPtr o, IntPtr s, [MarshalAs(UnmanagedType.LPUTF8Str)] string a); [DllImport(ObjC)] static extern IntPtr objc_autoreleasePoolPush(); [DllImport(ObjC)] static extern void objc_autoreleasePoolPop(IntPtr p);
+        static IntPtr Get(IntPtr d, string k) { return M1(d, sel_registerName("objectForKey:"), MS(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), k)); } static long Num(IntPtr n) { return n == IntPtr.Zero ? 0 : (long)M0(n, sel_registerName("longLongValue")); } static string Str(IntPtr s) { return s == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(M0(s, sel_registerName("UTF8String"))) ?? ""; }
+        bool asked; public string Cant { get { if (CGPreflightScreenCaptureAccess()) return ""; if (!asked) { asked = true; CGRequestScreenCaptureAccess(); } return "On the Mac, turn DeskFlip on in Privacy & Security, Screen Recording, then start it again."; } }
+        class Own { public Win W; public long Pid; public string Name = ""; } List<Own> seen = new List<Own>(); DateTime at;
+        List<Own> All()
+        {
+            lock (this)
+            {
+                if ((DateTime.UtcNow - at).TotalMilliseconds < 200) return seen; List<Own> l = new List<Own>(); IntPtr pool = objc_autoreleasePoolPush(), a = CGWindowListCopyWindowInfo(17, 0);
+                try
+                {
+                    long n = a == IntPtr.Zero ? 0 : (long)M0(a, sel_registerName("count")); for (long i = 0; i < n && l.Count < 150; i++)
+                    {
+                        IntPtr d = M1(a, sel_registerName("objectAtIndex:"), (IntPtr)i), b = Get(d, "kCGWindowBounds"); if (Num(Get(d, "kCGWindowLayer")) != 0 || b == IntPtr.Zero) continue; Own o = new Own(); o.W = new Win(); o.W.Id = Num(Get(d, "kCGWindowNumber")); o.Pid = Num(Get(d, "kCGWindowOwnerPID")); o.Name = Str(Get(d, "kCGWindowName")); string app = Str(Get(d, "kCGWindowOwnerName"));
+                        o.W.Title = o.Name == "" ? app : o.Name + " - " + app; o.W.At = new Rectangle((int)Num(Get(b, "X")), (int)Num(Get(b, "Y")), (int)Num(Get(b, "Width")), (int)Num(Get(b, "Height"))); if (o.W.At.Width >= 60 && o.W.At.Height >= 40) l.Add(o);
+                    }
+                }
+                finally { if (a != IntPtr.Zero) Cg.CFRelease(a); objc_autoreleasePoolPop(pool); } at = DateTime.UtcNow; return seen = l;
+            }
+        }
+        public List<Win> Windows() { return All().ConvertAll<Win>(delegate(Own o) { return o.W; }); }
+        public Rectangle Where(long id) { if (id < 0) { List<Mon> m = Program.Desktop().Monitors.List(); return -id <= m.Count ? m[(int)-id - 1].Bounds : Rectangle.Empty; } Own w = All().Find(delegate(Own o) { return o.W.Id == id; }); return w == null ? Rectangle.Empty : w.W.At; }
+        public uint[] Shoot(long id, out int w, out int h)
+        {
+            w = h = 0; Rectangle r = Where(id); if (r.IsEmpty) return null; IntPtr i = id < 0 ? CGWindowListCreateImage(new Cg.R { X = r.X, Y = r.Y, W = r.Width, H = r.Height }, 1, 0, 16) : CGWindowListCreateImage(new Cg.R { X = double.PositiveInfinity, Y = double.PositiveInfinity, W = 0, H = 0 }, 8, (uint)id, 17); if (i == IntPtr.Zero) return null; IntPtr d = IntPtr.Zero;
+            try { int iw = (int)CGImageGetWidth(i), ih = (int)CGImageGetHeight(i), line = (int)CGImageGetBytesPerRow(i); if (iw < 1 || ih < 1 || CGImageGetBitsPerPixel(i) != 32) return null; d = CGDataProviderCopyData(CGImageGetDataProvider(i)); if (d == IntPtr.Zero || CFDataGetLength(d) < (long)line * (ih - 1) + iw * 4) return null; IntPtr p = CFDataGetBytePtr(d); uint[] o = new uint[iw * ih]; int[] row = new int[iw]; for (int y = 0; y < ih; y++) { Marshal.Copy(p + y * line, row, 0, iw); Buffer.BlockCopy(row, 0, o, y * iw * 4, iw * 4); } for (int k = 0; k < o.Length; k++) o[k] |= 0xFF000000; w = iw; h = ih; return o; }
+            finally { if (d != IntPtr.Zero) Cg.CFRelease(d); Cg.CFRelease(i); }
+        }
+        static string Q(string s) { return s.Replace("\\", "\\\\").Replace("\"", "\\\""); }
+        void Tell(long id, string what) { Own o = All().Find(delegate(Own q) { return q.W.Id == id; }); if (o == null) return; string name = o.Name == "" ? "window 1" : "(first window whose name is \"" + Q(o.Name) + "\")"; ThreadPool.QueueUserWorkItem(delegate { Sh.Try("/usr/bin/osascript", "-", "tell application \"System Events\" to tell (first process whose unix id is " + o.Pid + ")\n" + what.Replace("WINDOW", name) + "\nend tell"); }); }
+        public void Raise(long id) { Tell(id, "perform action \"AXRaise\" of WINDOW\nset frontmost to true"); } public void Size(long id, int w, int h) { Tell(id, "set size of WINDOW to {" + w + ", " + h + "}"); } public void Close(long id) { Tell(id, "click (first button of WINDOW whose subrole is \"AXCloseButton\")"); }
+        public bool Bar(long id, int x, int y) { return y < 28 && x > 80; }
+    }
+
     // This Mac's own keyboard and mouse. macOS shows us every event first, and we keep the ones meant for another PC.
     class Tap : IWatch
     {
@@ -179,7 +219,12 @@ namespace DeskFlip
             public readonly List<string> L = new List<string>(); public bool Moved(Point a, Point b, bool h) { return false; } void Add(string s) { lock (L) L.Add(s); } public void Away(int x, int y) { Add("m " + x + " " + y); } public void Key(ushort v, ushort s, bool e, bool up) { Add("k " + v + " " + s + (e ? "e" : "") + (up ? " up" : " down")); } public void Button(uint f, uint d) { Add("b " + f); } public void Wheel(int by, bool a) { Add("w " + by); } public void Hot(int c) { Add("hot " + c); }
             public bool Has(string s) { lock (L) return L.Contains(s); } public override string ToString() { lock (L) return string.Join(", ", L.ToArray()); }
         }
-        const string OsName = "Mac", StartIt = "launchctl load -w ~/Library/LaunchAgents/deskflip.plist"; static IDesktop one; public static IWatch Watch() { return new Tap(); } public static IDesktop Desktop() { return one ?? (one = new Quartz()); } public static void Ready(Config c) { Quartz.Swap = c.CtrlIsCmd; }
+        const string OsName = "Mac", StartIt = "launchctl load -w ~/Library/LaunchAgents/deskflip.plist"; static IDesktop one; public static IScreens Shots() { return new MacShots(); } public const string Asset = "DeskFlip-mac.zip";
+        // macOS ties its permissions to the exact program, so a new one has to be allowed again. That's for a person to start, not a timer.
+        public const bool SwapsQuietly = false;
+        public static string Swap(string dir) { string app = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..")), n = Path.Combine(dir, "DeskFlip-mac", RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "DeskFlip-arm64.app" : "DeskFlip-x64.app"); if (!app.EndsWith(".app") || !Directory.Exists(n)) return "That download isn't what it should be."; if (Directory.Exists(app + ".old")) Directory.Delete(app + ".old", true); Directory.Move(app, app + ".old"); if (Sh.Try("/bin/cp", "-R \"" + n + "\" \"" + app + "\"") == null) { if (Directory.Exists(app)) Directory.Delete(app, true); Directory.Move(app + ".old", app); return "It couldn't be put in place, so the old one is back."; } Directory.Delete(app + ".old", true); Directory.Delete(dir, true); return ""; }
+        public static string Restart() { Sh.Try("/bin/launchctl", "kickstart -k gui/" + getuid() + "/deskflip"); return "Restarted. If the mouse stops working here, turn DeskFlip off and on again under Privacy & Security, Accessibility."; } [DllImport("libc")] static extern uint getuid();
+        public static IWatch Watch() { return new Tap(); } public static IDesktop Desktop() { return one ?? (one = new Quartz()); } public static void Ready(Config c) { Quartz.Swap = c.CtrlIsCmd; }
         static int SelfTest()
         {
             int bad = 0; Action<string, bool> t = delegate(string n, bool ok) { Console.WriteLine((ok ? "ok   " : "FAIL ") + n); if (!ok) bad++; }; Quartz q = (Quartz)Desktop();
@@ -192,6 +237,7 @@ namespace DeskFlip
             t("where the keys are", KeyCheck.Ok()); string dir = Path.Combine(Path.GetTempPath(), "deskflip-test " + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); string one = Path.Combine(dir, "héllo one.txt"), two = Path.Combine(dir, "two.bin"); File.WriteAllText(one, "1"); File.WriteAllText(two, "2");
             t("files are put on the clipboard", q.PutFiles(new string[] { one, two })); string[] got = q.GetFiles(); t("and read back, all of them", got != null && got.Length == 2 && got[0].Normalize() == one.Normalize() && got[1] == two); t("and Finder's own way of saying it", (Sh.Try("/usr/bin/osascript", "-", "return (the clipboard as «class furl») as text") ?? "").Contains("one.txt"));
             byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="); q.PutPng(png); byte[] pic = q.GetPng(); t("pictures too", pic != null && pic.Length > 40 && pic[1] == 'P' && pic[2] == 'N'); Directory.Delete(dir, true);
+            string can = Shots().Cant; Console.WriteLine("     may see the screen: " + (can == "")); if (can == "") { int sw, sh; uint[] pic2 = Shots().Shoot(-1, out sw, out sh); t("a picture of the screen, " + sw + "x" + sh, pic2 != null && pic2.Length == sw * sh && l[0].Bounds.Width == sw); List<Win> ws = Shots().Windows(); foreach (Win w0 in ws) Console.WriteLine("     window " + w0.Id + " " + w0.Title + " " + w0.At); if (ws.Count > 0) { pic2 = Shots().Shoot(ws[0].Id, out sw, out sh); t("and of a window, " + sw + "x" + sh, pic2 != null && sw == ws[0].At.Width); } }
             if (q.Trouble == "")
             {
                 Ears ears = new Ears(); Tap w = new Tap(); t("this keyboard can be watched", w.Start(ears)); w.Grab(true); Thread.Sleep(300); q.Key(0, 0x23, false, false); q.Key(0, 0x23, false, true); q.Key(0, 0x4B, true, false); q.Key(0, 0x4B, true, true); q.Button(2, 0); q.Button(4, 0); q.Wheel(120, false); q.Key(0, 0x1D, false, false); q.Key(0, 0x2E, false, false); q.Key(0, 0x2E, false, true); q.Key(0, 0x1D, false, true); Thread.Sleep(600); Console.WriteLine("     heard " + ears);

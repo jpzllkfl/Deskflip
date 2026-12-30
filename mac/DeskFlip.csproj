@@ -2,9 +2,9 @@
   <!-- The Mac app: the shared files, built with .NET so nothing else has to be installed. mac/build.sh runs this. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><AssemblyName>deskflip</AssemblyName><RootNamespace>DeskFlip</RootNamespace>
-    <Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems><DefineConstants>LINUX</DefineConstants>
+    <Nullable>disable</Nullable><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>disable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems><DefineConstants>LINUX</DefineConstants>
     <PublishSingleFile>true</PublishSingleFile><SelfContained>true</SelfContained><EnableCompressionInSingleFile>true</EnableCompressionInSingleFile><InvariantGlobalization>true</InvariantGlobalization><DebugType>none</DebugType><GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <NoWarn>SYSLIB0021;SYSLIB0023;SYSLIB0041;SYSLIB0013;CS0649;CS0219;CA1416</NoWarn>
   </PropertyGroup>
-  <ItemGroup><Compile Include="Mac.cs;../out/Lite.cs;../lite/Host.cs;../src/Layout.cs;../src/Rules.cs;../src/Config.cs;../src/Link.cs;../src/Trust.cs;../src/Tail.cs;../src/Monitors.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="Mac.cs;../out/Lite.cs;../lite/Host.cs;../lite/Lend.cs;../lite/Fresh.cs;../src/Pixels.cs;../src/Layout.cs;../src/Rules.cs;../src/Config.cs;../src/Link.cs;../src/Trust.cs;../src/Tail.cs;../src/Monitors.cs" /></ItemGroup>
 </Project>

@@ -46,7 +46,7 @@ namespace DeskFlip
         public LiteEngine(Config c)
         {
             Cfg = c; x = Program.Desktop(); Program.Ready(c); mons = x.Monitors; if (x.Trouble != "") Log.Write(x.Trouble);
-            Net = new Network(c); Net.MakeHello = Hello; Net.Joined = Joined; Net.Left = delegate(Peer p) { Journal.Write(p.Name + " left"); x.LetGo(); }; Net.Received = delegate(Peer p, Msg t, BinaryReader r) { try { On(p, t, r); } catch (EndOfStreamException) { } }; Net.BulkReceived = OnBulk; Net.Problem = delegate(string s) { Say("DeskFlip", s); };
+            Net = new Network(c); Net.MakeHello = Hello; Net.Joined = Joined; Net.Left = delegate(Peer p) { Journal.Write(p.Name + " left"); x.LetGo(); lock (streams) foreach (Stream_ s in streams) if (s.To == p) s.Stop = true; }; Net.Received = delegate(Peer p, Msg t, BinaryReader r) { try { On(p, t, r); } catch (EndOfStreamException) { } }; Net.BulkReceived = OnBulk; Net.Problem = delegate(string s) { Say("DeskFlip", s); };
             Trust.Ask = delegate(Peer p) { Say(p.Name + " wants to connect", "Run: deskflip allow \"" + p.Name + "\"   Both PCs should show " + Trust.CompareWith(p)); if (Ask != null) Ask(p); }; Trust.Notice = Say;
         }
         void Say(string t, string d) { Log.Write(t + ": " + d); x.Say(t, d); }
@@ -60,9 +60,11 @@ namespace DeskFlip
             while (true)
             {
                 Thread.Sleep(2000); n++;
-                try { Trust.Hours(DateTime.Now); Requests(); HostTick(); if (n % 2 == 0) { int st = x.Locked ? PcState.Locked : 0; if (st != state) { state = st; foreach (Peer p in Net.All()) SendState(p); } } } catch (Exception e) { Log.Write("Tick: " + e.Message); }
+                try { Trust.Hours(DateTime.Now); Requests(); HostTick(); if (n % 10800 == 150) ThreadPool.QueueUserWorkItem(delegate { Freshen(); }); if (n % 2 == 0) { int st = x.Locked ? PcState.Locked : 0; if (st != state) { state = st; foreach (Peer p in Net.All()) SendState(p); } } } catch (Exception e) { Log.Write("Tick: " + e.Message); }
             }
         }
+        // Six-hourly. Only where swapping the program doesn't cost it its permissions.
+        void Freshen() { try { if (Program.SwapsQuietly && Cfg.AutoUpdate) { if (away == null && Fresh.Now(delegate(string s) { Log.Write("Update: " + s); })) { Program.Restart(); } } else if (Fresh.Look() != null) Say("A new DeskFlip is out", "Run: deskflip update"); } catch (Exception e) { Log.Write("Update check: " + e.Message); } }
         void SendState(Peer p) { Packet k = new Packet(Msg.State); k.W.Write(state); p.Send(k); }
         void Joined(Peer p) { Journal.Write(p.Name + " connected" + (p.Tail ? " over Tailscale" : " on this network") + " from " + p.Host); SendState(p); if (Cfg.KeyboardHere) Remember(p); }
 
@@ -78,7 +80,7 @@ namespace DeskFlip
         bool Near(Peer p) { foreach (Wire a in p.Wires) foreach (Wire b in Cfg.Wires) if (a.Serial == b.Serial && a.Serial != "") return true; return false; }
         void On(Peer p, Msg t, BinaryReader r)
         {
-            bool may = Trust.Can(p, May.Control) && Near(p); if (may && HostOn(p, t, r)) return;
+            bool may = Trust.Can(p, May.Control) && Near(p); if (may && HostOn(p, t, r)) return; if (LendOn(p, t, r)) return;
             switch (t)
             {
                 case Msg.Key: if (!may || !x.Input || !p.KeyboardHere || !Cfg.ShareInput) return; { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool e = r.ReadBoolean(), up = r.ReadBoolean(); if (r.BaseStream.Position < r.BaseStream.Length) x.Locks(r.ReadByte()); x.Key(vk, sc, e, up); } return;
@@ -190,8 +192,10 @@ namespace DeskFlip
             if (c == "setup") return Setup(rest); if (c == "status") { string f = Path.Combine(Config.Dir, "status.txt"); Console.Write(File.Exists(f) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds < 10 ? File.ReadAllText(f) : "DeskFlip isn't running. Start it with: " + StartIt + "\n"); return 0; }
             if (c == "allow" || c == "remove" || c == "layout") { File.AppendAllText(LiteEngine.Notes, c + " " + rest + "\n"); Console.WriteLine("Asked."); return 0; }
             if (c == "learn" || c == "run") { if (!Config.Exists) { Console.WriteLine("Run this first: deskflip setup"); return 1; } Config g = Config.Load(); chmod(Config.FilePath, 384); LiteEngine e = new LiteEngine(g); if (c == "learn") { Console.WriteLine(e.Learn()); return 0; } if (g.Wires.Count == 0) Log.Write(e.Learn()); e.Start(); Log.Write("Started " + Version + " as " + g.Name + " on " + OsName + ", inputs " + Wire.Join(g.Wires)); Thread.Sleep(Timeout.Infinite); }
+            if (c == "update") { try { if (Fresh.Now(Console.WriteLine)) { Console.WriteLine(Program.Restart()); } return 0; } catch (Exception e) { Console.WriteLine(e.Message); return 1; } }
+            if (c == "settings") { Console.WriteLine(Config.FilePath + "\nChange it, then restart DeskFlip."); Desktop().Open(Config.FilePath); return 0; }
             if (c == "selftest") return SelfTest();
-            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
+            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip update        get the newest version\n  deskflip settings      open the settings file\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
         }
         static int Setup(string code)
         {

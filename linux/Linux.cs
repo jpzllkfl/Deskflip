@@ -154,9 +154,49 @@ namespace DeskFlip
         }
     }
 
+    // Pictures of windows and screens, on a connection of their own.
+    class X11Shots : IScreens
+    {
+        const string X = "libX11.so.6", C = "libXcomposite.so.1"; [DllImport(X)] static extern IntPtr XOpenDisplay(string n); [DllImport(X)] static extern IntPtr XDefaultRootWindow(IntPtr d); [DllImport(X)] static extern int XSync(IntPtr d, bool drop); [DllImport(X)] static extern IntPtr XInternAtom(IntPtr d, string n, bool only); [DllImport(X)] static extern int XFree(IntPtr p);
+        [DllImport(X)] static extern int XGetWindowProperty(IntPtr d, IntPtr w, IntPtr p, IntPtr off, IntPtr len, bool del, IntPtr type, out IntPtr t, out int fmt, out UIntPtr n, out UIntPtr left, out IntPtr data); [DllImport(X)] static extern int XGetGeometry(IntPtr d, IntPtr w, out IntPtr root, out int x, out int y, out uint cw, out uint ch, out uint b, out uint depth); [DllImport(X)] static extern bool XTranslateCoordinates(IntPtr d, IntPtr a, IntPtr b, int x, int y, out int ox, out int oy, out IntPtr c);
+        [DllImport(X)] static extern IntPtr XGetImage(IntPtr d, IntPtr w, int x, int y, uint cw, uint ch, UIntPtr planes, int fmt); [DllImport(X)] static extern int XDestroyImage(IntPtr i); [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool prop, IntPtr mask, IntPtr e); [DllImport(X)] static extern int XRaiseWindow(IntPtr d, IntPtr w); [DllImport(X)] static extern int XSetInputFocus(IntPtr d, IntPtr w, int revert, UIntPtr t); [DllImport(X)] static extern int XResizeWindow(IntPtr d, IntPtr w, uint cw, uint ch); [DllImport(X)] static extern int XQueryTree(IntPtr d, IntPtr w, out IntPtr r, out IntPtr p, out IntPtr l, out uint n); [DllImport(X)] static extern int XFetchName(IntPtr d, IntPtr w, out IntPtr s); [DllImport(X)] static extern int XKillClient(IntPtr d, IntPtr w); [DllImport(X)] static extern int XGetWindowAttributes(IntPtr d, IntPtr w, IntPtr a);
+        [DllImport(C)] static extern bool XCompositeQueryExtension(IntPtr d, out int e, out int r); [DllImport(C)] static extern void XCompositeRedirectWindow(IntPtr d, IntPtr w, int how); delegate int OnErr(IntPtr d, IntPtr e); static OnErr keep; [DllImport(X)] static extern IntPtr XSetErrorHandler(OnErr h);
+        readonly IntPtr d, root; readonly bool composite; readonly HashSet<long> redirected = new HashSet<long>(); readonly LinuxMonitors mons = new LinuxMonitors();
+        public X11Shots() { keep = delegate { return 0; }; XSetErrorHandler(keep); d = XOpenDisplay(null); if (d == IntPtr.Zero) return; root = XDefaultRootWindow(d); try { int a, b; composite = XCompositeQueryExtension(d, out a, out b); } catch (DllNotFoundException) { } }
+        public string Cant { get { return d == IntPtr.Zero || Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" ? "Its windows can only be shown from an X11 session for now." : ""; } }
+        byte[] Prop(IntPtr w, string name, out int items) { items = 0; IntPtr t, data; int f; UIntPtr n, left; if (XGetWindowProperty(d, w, XInternAtom(d, name, false), IntPtr.Zero, (IntPtr)65536, false, IntPtr.Zero, out t, out f, out n, out left, out data) != 0 || data == IntPtr.Zero) return null; items = (int)n; byte[] b = new byte[items * (f == 32 ? 8 : f / 8)]; Marshal.Copy(data, b, 0, b.Length); XFree(data); return b; }
+        string Title(IntPtr w) { int n; byte[] b = Prop(w, "_NET_WM_NAME", out n); if (b != null && n > 0) return Encoding.UTF8.GetString(b); IntPtr s; if (XFetchName(d, w, out s) != 0 && s != IntPtr.Zero) { string t = Marshal.PtrToStringAnsi(s); XFree(s); return t; } return ""; }
+        // The window manager's list, bottom to top. Without a manager, whatever is on the desktop and has a name.
+        List<IntPtr> Ids() { List<IntPtr> l = new List<IntPtr>(); int n; byte[] b = Prop(root, "_NET_CLIENT_LIST_STACKING", out n) ?? Prop(root, "_NET_CLIENT_LIST", out n); if (b != null) for (int i = 0; i < n; i++) l.Add((IntPtr)BitConverter.ToInt64(b, i * 8)); else { IntPtr r, p, c; uint k; if (XQueryTree(d, root, out r, out p, out c, out k) != 0 && c != IntPtr.Zero) { for (int i = 0; i < k; i++) l.Add(Marshal.ReadIntPtr(c, i * 8)); XFree(c); } } l.Reverse(); return l; }
+        bool Shown(IntPtr w) { IntPtr a = Marshal.AllocHGlobal(200); try { return XGetWindowAttributes(d, w, a) != 0 && Marshal.ReadInt32(a, 92) == 2; } finally { Marshal.FreeHGlobal(a); } }
+        public List<Win> Windows() { lock (this) { List<Win> l = new List<Win>(); if (d == IntPtr.Zero) return l; foreach (IntPtr w in Ids()) { Win q = new Win(); q.Id = (long)w; q.Title = Title(w); q.At = Where_((long)w); if (q.Title == "" || q.At.Width < 40 || q.At.Height < 30) continue; q.Min = !Shown(w); l.Add(q); if (l.Count >= 150) break; } return l; } }
+        // The window manager puts a title bar round a window by placing it inside one of its own. That outer one is what people see.
+        IntPtr Frame(IntPtr w) { for (int i = 0; i < 10; i++) { IntPtr r, p, l; uint n; if (XQueryTree(d, w, out r, out p, out l, out n) == 0) return w; if (l != IntPtr.Zero) XFree(l); if (p == IntPtr.Zero || p == r) return w; w = p; } return w; }
+        Rectangle Where_(long id) { return Spot(Frame((IntPtr)id)); }
+        public bool Bar(long id, int x, int y) { lock (this) { IntPtr f = Frame((IntPtr)id); if (f == (IntPtr)id) return false; Rectangle a = Spot(f), b = Spot((IntPtr)id); return y < b.Y - a.Y && x < a.Width - 120; } }
+        Rectangle Spot(IntPtr id) { IntPtr r, c; int x, y; uint cw, ch, b, dep; if (XGetGeometry(d, id, out r, out x, out y, out cw, out ch, out b, out dep) == 0) return Rectangle.Empty; XTranslateCoordinates(d, id, root, 0, 0, out x, out y, out c); return new Rectangle(x, y, (int)cw, (int)ch); }
+        public Rectangle Where(long id) { lock (this) { if (id > 0) return Where_(id); List<Mon> m = mons.List(); return -id <= m.Count ? m[(int)-id - 1].Bounds : Rectangle.Empty; } }
+        public uint[] Shoot(long id, out int w, out int h)
+        {
+            w = h = 0; Rectangle at = Where(id); if (at.Width < 1 || at.Height < 1) return null; lock (this)
+            {
+                IntPtr from = root; int sx = at.X, sy = at.Y; if (id > 0) { if (!Shown((IntPtr)id)) return null; from = Frame((IntPtr)id); sx = sy = 0; if (composite && redirected.Add((long)from)) { XCompositeRedirectWindow(d, from, 0); XSync(d, false); } }      // so what lies over it doesn't end up in the picture
+                IntPtr i = XGetImage(d, from, sx, sy, (uint)at.Width, (uint)at.Height, new UIntPtr(0xFFFFFFFF), 2); if (i == IntPtr.Zero) return null;
+                try { int iw = Marshal.ReadInt32(i, 0), ih = Marshal.ReadInt32(i, 4), line = Marshal.ReadInt32(i, 44), bpp = Marshal.ReadInt32(i, 48); IntPtr data = Marshal.ReadIntPtr(i, 16); if (bpp != 32) return null; int[] row = new int[iw * ih]; for (int y = 0; y < ih; y++) Marshal.Copy((IntPtr)((long)data + (long)y * line), row, y * iw, iw); uint[] o = new uint[row.Length]; Buffer.BlockCopy(row, 0, o, 0, row.Length * 4); for (int k = 0; k < o.Length; k++) o[k] |= 0xFF000000; w = iw; h = ih; return o; } finally { XDestroyImage(i); }
+            }
+        }
+        void Ask(IntPtr w, string what, long a, long b) { IntPtr e = Marshal.AllocHGlobal(192); for (int i = 0; i < 192; i += 8) Marshal.WriteInt64(e, i, 0); Marshal.WriteInt32(e, 0, 33); Marshal.WriteIntPtr(e, 32, w); Marshal.WriteIntPtr(e, 40, XInternAtom(d, what, false)); Marshal.WriteInt32(e, 48, 32); Marshal.WriteInt64(e, 56, a); Marshal.WriteInt64(e, 64, b); XSendEvent(d, root, false, (IntPtr)0x180000, e); XSync(d, false); Marshal.FreeHGlobal(e); }
+        public void Raise(long id) { lock (this) { IntPtr w = (IntPtr)id; int n; if (Prop(root, "_NET_SUPPORTING_WM_CHECK", out n) != null) Ask(w, "_NET_ACTIVE_WINDOW", 2, 0); else { XRaiseWindow(d, w); XSetInputFocus(d, w, 1, UIntPtr.Zero); XSync(d, false); } } }
+        public void Size(long id, int w, int h) { lock (this) { IntPtr f = Frame((IntPtr)id); if (f != (IntPtr)id) { Rectangle a = Spot(f), b = Spot((IntPtr)id); w -= a.Width - b.Width; h -= a.Height - b.Height; if (w < 1 || h < 1) return; } XResizeWindow(d, (IntPtr)id, (uint)w, (uint)h); XSync(d, false); } }
+        public void Close(long id) { lock (this) { int n; if (Prop(root, "_NET_SUPPORTING_WM_CHECK", out n) != null) Ask((IntPtr)id, "_NET_CLOSE_WINDOW", 0, 2); else { XKillClient(d, (IntPtr)id); XSync(d, false); } } }
+    }
+
     static partial class Program
     {
-        const string OsName = "Linux", StartIt = "systemctl --user enable --now deskflip"; static IDesktop one; public static IWatch Watch() { return new X11Watch(); } public static IDesktop Desktop() { return one ?? (one = new X11()); } public static void Ready(Config c) { }
+        const string OsName = "Linux", StartIt = "systemctl --user enable --now deskflip"; static IDesktop one; public const string Asset = "DeskFlip-linux.zip"; public const bool SwapsQuietly = true;
+        public static string Swap(string dir) { string n = Path.Combine(dir, "DeskFlip-linux", "deskflip.exe"), me = System.Reflection.Assembly.GetExecutingAssembly().Location; if (!File.Exists(n)) return "That download isn't what it should be."; File.Copy(n, me + ".new", true); File.Copy(me, me + ".old", true); if (rename(me + ".new", me) != 0) return "Couldn't write to " + me; Directory.Delete(dir, true); return ""; } [DllImport("libc")] static extern int rename(string a, string b);
+        public static string Restart() { return Sh.Try("systemctl", "--user restart deskflip") != null ? "Restarted." : "Restart DeskFlip to use it."; }
+        public static IScreens Shots() { return new X11Shots(); } public static IWatch Watch() { return new X11Watch(); } public static IDesktop Desktop() { return one ?? (one = new X11()); } public static void Ready(Config c) { }
         static int SelfTest() { if (!KeyCheck.Ok()) { Console.WriteLine("The key table is wrong"); return 1; } X11 x = (X11)Desktop(); if (!x.Input) { Console.WriteLine(x.Trouble); return 1; } x.MoveTo(123, 77); Thread.Sleep(100); Console.WriteLine("pointer " + x.At()); return x.At() == new Point(123, 77) ? 0 : 1; }
     }
 }
