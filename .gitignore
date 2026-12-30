@@ -1,8 +1,0 @@
-out/
-*.exe
-*.zip
-*.log
-*.ini
-webout/
-bin/
-obj/

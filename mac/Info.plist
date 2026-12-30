@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.jpzllkfl.deskflip</string><key>CFBundleName</key><string>DeskFlip</string><key>CFBundleExecutable</key><string>deskflip</string>
-<key>CFBundleShortVersionString</key><string>VERSION</string><key>CFBundleVersion</key><string>VERSION</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/><key>LSMinimumSystemVersion</key><string>12.0</string>
-<key>NSLocalNetworkUsageDescription</key><string>DeskFlip connects to your other PCs on this network.</string>
-</dict></plist>
