@@ -4,12 +4,13 @@ set -e
 cd "$(dirname "$0")"
 [ "$(id -u)" = 0 ] && { echo "Run this as yourself, not with sudo."; exit 1; }
 need=""; clip=xclip; way=""; { [ "$XDG_SESSION_TYPE" = wayland ] || [ -n "$WAYLAND_DISPLAY" ]; } && { way=1; clip=wl-copy; }
-for p in mono $clip ddcutil xrandr; do command -v $p >/dev/null || need="$need $p"; done
+for p in mono $clip ddcutil xrandr ${way:+Xwayland}; do command -v $p >/dev/null || need="$need $p"; done
+ldconfig -p 2>/dev/null | grep -q libgdiplus || need="$need libgdiplus"
 if [ -n "$need" ]; then
   echo "Missing:$need"
-  if command -v apt-get >/dev/null; then sudo apt-get install -y mono-runtime libmono-system-core4.0-cil libmono-system-drawing4.0-cil libmono-system-security4.0-cil libxtst6 xclip wl-clipboard ddcutil x11-xserver-utils
-  elif command -v dnf >/dev/null; then sudo dnf install -y mono-core libXtst xclip wl-clipboard ddcutil xrandr
-  elif command -v pacman >/dev/null; then sudo pacman -S --needed mono libxtst xclip wl-clipboard ddcutil xorg-xrandr
+  if command -v apt-get >/dev/null; then sudo apt-get install -y mono-runtime libmono-system-core4.0-cil libmono-system-drawing4.0-cil libmono-system-security4.0-cil libgdiplus fonts-dejavu-core libxtst6 xclip wl-clipboard ddcutil x11-xserver-utils ${way:+xwayland}
+  elif command -v dnf >/dev/null; then sudo dnf install -y mono-core libgdiplus dejavu-sans-fonts libXtst xclip wl-clipboard ddcutil xrandr ${way:+xorg-x11-server-Xwayland}
+  elif command -v pacman >/dev/null; then sudo pacman -S --needed mono libgdiplus ttf-dejavu libxtst xclip wl-clipboard ddcutil xorg-xrandr ${way:+xorg-xwayland}
   else echo "Install those with your package manager, then run this again."; exit 1; fi
 fi
 if ! getent group i2c >/dev/null || ! id -nG | grep -qw i2c; then
