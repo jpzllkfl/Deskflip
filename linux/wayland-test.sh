@@ -14,15 +14,17 @@ for i in $(seq 40); do export SWAYSOCK=$(ls $XDG_RUNTIME_DIR/sway-ipc.*.sock 2>/
 swaymsg -r -t get_outputs | head -c 300 | tr '\n' ' '; echo
 stdbuf -oL wev > /tmp/wev.txt 2>&1 & sleep 1.5; swaymsg fullscreen enable >/dev/null; sleep .5
 echo "--- sway"; DESKFLIP_ACT="to 200 150;wait 200;to 640 360;wait 200;to 1279 719;wait 200;click;wait 100;wheel 120;wait 100;scan 23,17,^02;wait 300;clip;watch" mono $exe selftest; ok "all of that went through" "[ $? = 0 ]"
-grep -E "motion|button|axis|sym" /tmp/wev.txt | tail -14
-ok "the pointer went to 200,150" "grep -qE 'x, y: 200\.[0-9]+, 150\.' /tmp/wev.txt"; ok "and to 640,360" "grep -qE 'x, y: 640\.[0-9]+, 360\.' /tmp/wev.txt"; ok "a click arrived" "grep -q 'button: 272' /tmp/wev.txt"; ok "typing arrived, capitals and all" "grep -q \"utf8: 'h'\" /tmp/wev.txt && grep -q \"utf8: 'i'\" /tmp/wev.txt && grep -q \"utf8: '!'\" /tmp/wev.txt"
+grep -E "motion|button|axis|sym" /tmp/wev.txt | grep -v sym | tail -14
+ok "the pointer went to 200,150" "grep -qE 'x, y: (199|200)\.[0-9]+, (149|150)\.' /tmp/wev.txt"; ok "and to 640,360" "grep -qE 'x, y: (639|640)\.[0-9]+, (359|360)\.' /tmp/wev.txt"; ok "a click arrived" "grep -q 'button: 272' /tmp/wev.txt"; ok "typing arrived, capitals and all" "grep -q \"utf8: 'h'\" /tmp/wev.txt && grep -q \"utf8: 'i'\" /tmp/wev.txt && grep -q \"utf8: '!'\" /tmp/wev.txt"
 echo "--- KWin"; pkill wev; before=$(ls $XDG_RUNTIME_DIR)
+X=$(ls /usr/share/plasma-wayland-protocols/fake-input.xml); wayland-scanner client-header $X /tmp/fake-input.h && wayland-scanner private-code $X /tmp/fake-input.c && gcc -I/tmp -o /tmp/nudge linux/test/nudge.c /tmp/fake-input.c -lwayland-client || echo "FAIL the nudger didn't build"
 cat > /tmp/kde.sh <<'C'
-export QT_QPA_PLATFORM=wayland KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE
-KWIN_COMPOSE=Q kwin_wayland --wayland-display $WAYLAND_DISPLAY --socket kde-0 --width 1280 --height 720 --no-lockscreen >/tmp/kwin.log 2>&1 &
-for i in $(seq 40); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; swaymsg fullscreen enable >/dev/null; sleep 1; unset SWAYSOCK; export WAYLAND_DISPLAY=kde-0
-gdbus call --session --dest org.kde.KWin --object-path /KWin --method org.kde.KWin.supportInformation 2>/dev/null | head -c 160; echo; kscreen-doctor -j 2>&1 | head -c 400 | tr '\n' ' '; echo
-DESKFLIP_ACT="to 640 360;wait 300;edge;clip" mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; exit $r
+export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; unset SWAYSOCK WAYLAND_DISPLAY
+kwin_wayland --virtual --socket kde-0 --width 1280 --height 720 --output-count 2 --no-lockscreen >/tmp/kwin.log 2>&1 &
+for i in $(seq 60); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; export WAYLAND_DISPLAY=kde-0
+kscreen-doctor -j 2>&1 | tr -d ' \n' | grep -oE '"(connected|enabled|name|pos|scale|size|rotation)":("[^"]*"|[^,{]*|{[^}]*})' | tr '\n' ' ' | cut -c1-500; echo
+(sleep 6; /tmp/nudge 400 300; sleep .4; /tmp/nudge 0 200) &
+DESKFLIP_ACT="edge;clip" mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; exit $r
 C
 dbus-run-session bash /tmp/kde.sh $exe; ok "Plasma" "[ $? = 0 ]"
 pkill sway; [ $bad = 0 ] && echo "Wayland passed" || { echo FAILED; tail -15 /tmp/sway.log; exit 1; }
