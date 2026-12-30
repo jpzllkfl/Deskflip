@@ -42,7 +42,7 @@ namespace DeskFlip
             Is(Click(l, src, X, Link_) && Came(one, 2), "the next link goes there too");
             work.Links.Pressed(two); Thread.Sleep(300); Is(Click(l, src, X, Link_) && Came(two, 3), "clicking the other window sends the next one there");
             Is(!Click(l, src, X, Same_), "a link within the same site is left alone"); Is(!Click(l, src, X, Button_), "so is a button");
-            if (edge != IntPtr.Zero) { work.Links.Pressed(edge); Thread.Sleep(300); Is(Click(l, src, X, Link_) && Came(edge, served), "Edge works as well"); } else Console.WriteLine("     no Edge here");
+            if (edge != IntPtr.Zero) { work.Links.Pressed(edge); Thread.Sleep(300); int next = served + 1; Is(Click(l, src, X, Link_) && Came(edge, next), "Edge works as well"); } else Console.WriteLine("     no Edge here");
             Process n = Process.Start("notepad.exe"); for (int i = 0; i < 40 && n.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(200); n.Refresh(); } IntPtr pad = n.MainWindowHandle; work.Links.Pressed(two); Thread.Sleep(200); work.Links.Pressed(pad); Thread.Sleep(300); Is(!Click(l, src, X, Link_), "after clicking something else, links are left alone again"); try { n.Kill(); } catch { }
             // The mouse is plugged in here: held back while it finds out, and given back if it's no link.
             work.Links.Pressed(one); Thread.Sleep(300); WindowShare.Raise(src, true); Injector.MoveTo(X, Link_); Injector.Nudge(); Thread.Sleep(500); int had = served; Is(WindowStream.CursorId() == 32649, "the hand shows over a link"); bool d = l.HookDown(X, Link_), u = l.HookUp(); Is(d && u && Came(one, had + 1), "a click by this PC's own mouse goes there too");

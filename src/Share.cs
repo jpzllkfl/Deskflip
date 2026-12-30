@@ -111,11 +111,48 @@ namespace DeskFlip
                     if (any && tick % 2 == 0) Reconcile(l);
                     if (launches.Count > 0 && tick % 4 == 0) CatchLaunched();
                     if (eng.Cfg.BringWindows && tick % 13 == 0) Rescue(l);
+                    if (before != null && tick % 16 == 0) MindTheDesk();
                 }
                 catch (Exception e) { Log.Write("windows: " + e.Message); }
                 tick++;
                 Thread.Sleep(30);
             }
+        }
+
+        // ---- used from far away, this PC is left as it was found
+        // Every window's place is noted before the first one is touched, and put back when the distant PC has gone or somebody sits down here.
+
+        class Kept { public IntPtr H; public Native.WINDOWPLACEMENT P; public Native.RECT R; }
+        List<Kept> before; int farAt;
+        void NoteTheDesk()
+        {
+            farAt = Environment.TickCount; if (before != null) return; List<Kept> l = new List<Kept>();
+            Native.EnumWindows(delegate(IntPtr h, IntPtr z) { Pin p; bool lent; lock (gate) lent = pins.TryGetValue(h, out p); if (IsApp(h) && !lent) { Kept k = new Kept(); k.H = h; k.P = Placement(h); Native.GetWindowRect(h, out k.R); l.Add(k); } return true; }, IntPtr.Zero);
+            before = l;
+        }
+        void MindTheDesk()
+        {
+            bool used = false; List<string> to = new List<string>(); lock (gate) foreach (WindowStream w in streams.Values) to.Add(w.To); foreach (string t in to) if (eng.IsFar(t)) used = true;
+            int now = Environment.TickCount; if (used) { farAt = now; return; } int gone = unchecked(now - farAt); if (gone > 45000 || gone > 4000 && Engine.IdleSeconds(eng.InputHook) < 2) RestoreTheDesk();
+        }
+        public void RestoreTheDesk()
+        {
+            List<Kept> l = before; before = null; if (l == null) return;
+            // Otherwise they'd set off again as soon as that PC is back.
+            lock (gate) foreach (IntPtr h in new List<IntPtr>(pins.Keys)) { Peer p = eng.Net.Find(pins[h].To); if (p == null && !eng.CurrentLayout.Shows(pins[h].To) || p != null && !eng.IsNear(p)) { WindowStream w; if (streams.TryGetValue(h, out w)) { w.Stop(); streams.Remove(h); } pins.Remove(h); } }
+            int moved = 0;
+            for (int i = l.Count - 1; i >= 0; i--)
+            {
+                Kept k = l[i]; if (!Native.IsWindow(k.H) || !Native.IsWindowVisible(k.H)) continue; Pin pin; lock (gate) if (pins.TryGetValue(k.H, out pin)) continue;
+                Native.WINDOWPLACEMENT now = Placement(k.H); Native.RECT r; Native.GetWindowRect(k.H, out r);
+                if (now.showCmd != k.P.showCmd || k.P.showCmd != 2 && (r.Left != k.R.Left || r.Top != k.R.Top || r.Right != k.R.Right || r.Bottom != k.R.Bottom))
+                {
+                    moved++; Native.WINDOWPLACEMENT p = k.P; p.flags = 4 | (k.P.flags & 2); p.showCmd = k.P.showCmd == 2 ? 7 : 4; Native.SetWindowPlacement(k.H, ref p); if (k.P.showCmd == 3) Native.ShowWindowAsync(k.H, 3);
+                    else if (k.P.showCmd == 1) Native.SetWindowPos(k.H, IntPtr.Zero, k.R.Left, k.R.Top, k.R.Right - k.R.Left, k.R.Bottom - k.R.Top, 0x4014);      // also when it was snapped to half the screen
+                }
+                if (k.P.showCmd != 2) Native.SetWindowPos(k.H, IntPtr.Zero, 0, 0, 0, 0, 0x4013);      // from the back to the front, so they overlap as they did
+            }
+            if (moved > 0) Log.Write("Put " + moved + (moved == 1 ? " window" : " windows") + " back where you left them");
         }
 
         // ---- lending windows out and getting them back
@@ -125,7 +162,7 @@ namespace DeskFlip
         {
             bool screen = IsScreen(h);
             if (!eng.Cfg.ShareWindows || !screen && !IsApp(h) || screen && Bounds(h).IsEmpty || eng.Net.Find(to) == null) return;
-            WindowStream live = null;
+            if (eng.IsFar(to)) NoteTheDesk(); WindowStream live = null;
             lock (gate)
             {
                 Pin p; saved.Remove(h);
@@ -343,7 +380,7 @@ namespace DeskFlip
                     int x = r.ReadInt32(), y = r.ReadInt32(); Point at = Spot(s, x, y);
                     if (hovered != h && !s.Popup) { hovered = h; Raise(h, false); }
                     Injector.MoveTo(at.X, at.Y);
-                    if (!s.Popup && !s.Screen && !Injector.AnyButton) HitSoon(p, h, x, y, at, false);
+                    if (!s.Popup && (!s.Screen || (p.State & PcState.Parts) != 0) && !Injector.AnyButton) HitSoon(p, h, x, y, at, false);
                     break;
                 }
                 case Msg.WinAsk: { int x = r.ReadInt32(), y = r.ReadInt32(); HitSoon(p, h, x, y, Spot(s, x, y), true); break; }
@@ -415,7 +452,12 @@ namespace DeskFlip
         // Tells the other side whether this spot is a title bar, a button or ordinary content.
         static void Hit(Peer p, IntPtr h, int x, int y, Point at)
         {
-            if (IsScreen(h)) return;
+            if (IsScreen(h))
+            {
+                // Where a title bar is, and whose, so the other PC can move that window under the mouse without waiting to see it happen.
+                Native.POINT n; n.X = at.X; n.Y = at.Y; IntPtr w = Native.GetAncestor(Native.WindowFromPoint(n), 2); int c = w == IntPtr.Zero || Zoomed(w) || Native.IsIconic(w) || (Native.GetWindowLong(w, -16) & 0xC00000) == 0 ? 1 : Code(w, at); Rectangle b = c == 2 ? Bounds(w) : Rectangle.Empty, o = Bounds(h);
+                Packet q = new Packet(Msg.WinHit); q.W.Write(h.ToInt64()); q.W.Write(x); q.W.Write(y); q.W.Write(c); q.W.Write(b.X - o.X); q.W.Write(b.Y - o.Y); q.W.Write(b.Width); q.W.Write(b.Height); p.Send(q); return;
+            }
             int code = Code(h, at);
             Packet k = new Packet(Msg.WinHit); k.W.Write(h.ToInt64()); k.W.Write(x); k.W.Write(y); k.W.Write(code); p.Send(k);
         }
@@ -826,7 +868,7 @@ namespace DeskFlip
         {
             long area = 0; foreach (Rectangle r in parts) area += (long)r.Width * r.Height; double speed = road.Speed;
             // Left alone if it would go through in about a hundredth of a second anyway, as typing does.
-            if (area < 40000 || w < 192 || h < 96 || area * .35 < speed * .012) return false;
+            if (area < 100000 || w < 192 || h < 96 || area * .35 < speed * .012) return false;
             int want = (int)Math.Max(800000, Math.Min(40000000, Math.Min(speed * 8 * .55, w * (double)h * 30 * .1))), age = reels == null ? 0 : unchecked(Environment.TickCount - reels.Started);
             if (reels != null && (reels.Box.Width != w || reels.Box.Height != h || age > 3000 && (want < reels.Bits * .55 || want > reels.Bits * 2.5))) { reels.End(); reels = null; }
             if (reels == null) try { reels = new Filmer(new Rectangle(0, 0, w, h), want); marks = new byte[(gw * gh + 7) / 8]; Log.Write("Video for " + w + "x" + h + ", " + want / 1000 + " kbps, " + (int)(road.Trip * 1000) + " ms away"); } catch (Exception e) { noFilm = true; Log.Write("Sending stills instead of video: " + e.Message); return false; }

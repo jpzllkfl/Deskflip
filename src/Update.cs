@@ -19,7 +19,7 @@ namespace DeskFlip
 {
     class Updater
     {
-        public const string Version = "5.2.1", Repo = "jpzllkfl/Deskflip";
+        public const string Version = "5.3.0", Repo = "jpzllkfl/Deskflip";
         // The public half of the key that releases are signed with. While it's empty, signatures aren't asked for. See docs/releasing.md.
         public const string SignKey = "";
 #if UPDATETEST

@@ -60,6 +60,7 @@ namespace DeskFlip
         public void OnHit(Peer p, BinaryReader r)
         {
             Portal w = Get(Key(p.Name, r.ReadInt64())); int x = r.ReadInt32(), y = r.ReadInt32(), c = r.ReadInt32();
+            if (w != null && w.Screen_) { if (r.BaseStream.Length - r.BaseStream.Position >= 16) { Rectangle b = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()); w.Bar(x, y, c == 2 ? b : Rectangle.Empty); } return; }
             if (w != null) ui(delegate { w.Hit(x, y, c); });
         }
         public Portal Get(string key) { lock (all) { Portal p; return key != null && all.TryGetValue(key, out p) ? p : null; } }
@@ -139,7 +140,7 @@ namespace DeskFlip
         protected override void Dispose(bool d)
         {
             base.Dispose(d); if (d) settle.Dispose();
-            lock (work) lock (gate) { if (view != IntPtr.Zero) Marshal.FreeHGlobal(view); view = IntPtr.Zero; vw = vh = 0; if (projector != null) projector.End(); projector = null; if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
+            DropSprite(); lock (work) lock (gate) { if (view != IntPtr.Zero) Marshal.FreeHGlobal(view); view = IntPtr.Zero; vw = vh = 0; if (projector != null) projector.End(); projector = null; if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
         }
 
         // ---- appearing
@@ -297,7 +298,7 @@ namespace DeskFlip
                     dirty = dirty.IsEmpty ? t : Rectangle.Union(dirty, t);
                 }
             }
-            Send(Msg.WinAck, null); Rectangle spot = resized ? Rectangle.Empty : Screen_ ? Scale(dirty) : dirty;
+            tilesAt = Environment.TickCount; Send(Msg.WinAck, null); Rectangle spot = resized ? Rectangle.Empty : Screen_ ? Scale(dirty) : dirty;
             try { BeginInvoke((Action)delegate { if (spot.IsEmpty) Invalidate(); else Invalidate(spot); }); } catch { }
         }
 
@@ -316,6 +317,46 @@ namespace DeskFlip
             }
         }
         Rectangle lastFit;
+
+        // ---- on another PC's whole screen, a window being dragged follows the mouse at once
+        // What's under the title bar is lifted off the picture and carried along here, while the real one makes its way over there and back.
+        // It's put down as soon as the picture has caught up.
+
+        Rectangle barOf; Point barAt; int barTick; IntPtr sprite; int sw, sh; Point grabbed, carriedTo; bool armed, putDown; int putAt; volatile int tilesAt; readonly System.Windows.Forms.Timer settleDown = new System.Windows.Forms.Timer();
+        public void Bar(int x, int y, Rectangle b) { lock (work) { barAt = new Point(x, y); barOf = b; barTick = Environment.TickCount; } }
+        void CarryStart(Point p) { DropSprite(); lock (work) armed = !barOf.IsEmpty && barOf.Contains(p) && Math.Abs(p.Y - barAt.Y) <= 5 && Math.Abs(p.X - barAt.X) <= 40 && unchecked(Environment.TickCount - barTick) < 60000; grabbed = p; }
+        double Kx { get { return lastFit.Width / (double)Math.Max(1, bw); } } double Ky { get { return lastFit.Height / (double)Math.Max(1, bh); } }
+        Rectangle SpriteAt { get { return new Rectangle(lastFit.X + (int)Math.Round((barOf.X + carriedTo.X - grabbed.X) * Kx), lastFit.Y + (int)Math.Round((barOf.Y + carriedTo.Y - grabbed.Y) * Ky), sw, sh); } }
+        void Carry(Point p)
+        {
+            if (!armed) return; if (sprite == IntPtr.Zero)
+            {
+                if (Math.Abs(p.X - grabbed.X) + Math.Abs(p.Y - grabbed.Y) < 6) return;
+                lock (gate)
+                {
+                    bool same = lastFit.Width == bw && lastFit.Height == bh; IntPtr from = same ? mem : view; int fw = same ? bw : vw, fh = same ? bh : vh; if (from == IntPtr.Zero || fw != lastFit.Width) { armed = false; return; }
+                    Rectangle r = Rectangle.Intersect(Rectangle.FromLTRB((int)Math.Round(barOf.X * Kx), (int)Math.Round(barOf.Y * Ky), (int)Math.Round(barOf.Right * Kx), (int)Math.Round(barOf.Bottom * Ky)), new Rectangle(0, 0, fw, fh)); if (r.Width < 20 || r.Height < 10) { armed = false; return; }
+                    // Part of it may be off the edge of the screen. Only what can be seen is carried.
+                    barOf = new Rectangle((int)Math.Round(r.X / Kx), (int)Math.Round(r.Y / Ky), (int)Math.Round(r.Width / Kx), (int)Math.Round(r.Height / Ky)); sw = r.Width; sh = r.Height; sprite = Marshal.AllocHGlobal(new IntPtr((long)sw * sh * 4));
+                    for (int y = 0; y < sh; y++) Pixels.Move((byte*)from + ((long)(r.Y + y) * fw + r.X) * 4, (byte*)sprite + (long)y * sw * 4, sw * 4);
+                }
+                carriedTo = grabbed;
+            }
+            Rectangle was = SpriteAt; carriedTo = p; Rectangle now = SpriteAt; Invalidate(was); Invalidate(now); Update();
+        }
+        void CarryEnd()
+        {
+            armed = false; if (sprite == IntPtr.Zero || putDown) return; putDown = true; putAt = Environment.TickCount;
+            if (settleDown.Interval != 25) { settleDown.Interval = 25; settleDown.Tick += delegate { int n = Environment.TickCount; if (unchecked(n - putAt) > 900 || unchecked(n - putAt) > 160 && unchecked(n - tilesAt) > 110) DropSprite(); }; } settleDown.Start();
+        }
+        void DropSprite() { settleDown.Stop(); putDown = armed = false; if (sprite == IntPtr.Zero) return; Rectangle r = SpriteAt; Marshal.FreeHGlobal(sprite); sprite = IntPtr.Zero; Invalidate(r); }
+        // Nothing is drawn under the carried window first, which would flicker.
+        void PaintRound(Graphics g, IntPtr pic, int stride, Rectangle f, Rectangle v)
+        {
+            Rectangle s = sprite == IntPtr.Zero ? Rectangle.Empty : Rectangle.Intersect(SpriteAt, v); if (s.IsEmpty) { Blit(g, pic, stride, v.X - f.X, v.Y - f.Y, v.X, v.Y, v.Width, v.Height); return; }
+            foreach (Rectangle r in new Rectangle[] { Rectangle.FromLTRB(v.X, v.Y, v.Right, s.Y), Rectangle.FromLTRB(v.X, s.Bottom, v.Right, v.Bottom), Rectangle.FromLTRB(v.X, s.Y, s.X, s.Bottom), Rectangle.FromLTRB(s.Right, s.Y, v.Right, s.Bottom) }) Blit(g, pic, stride, r.X - f.X, r.Y - f.Y, r.X, r.Y, r.Width, r.Height);
+        }
+        void PaintSprite(Graphics g, Rectangle c) { if (sprite == IntPtr.Zero) return; Rectangle s = SpriteAt, r = Rectangle.Intersect(Rectangle.Intersect(s, c), lastFit); Blit(g, sprite, sw, r.X - s.X, r.Y - s.Y, r.X, r.Y, r.Width, r.Height); }
         [DllImport("gdi32.dll")] static extern int SetDIBitsToDevice(IntPtr dc, int x, int y, uint w, uint h, int sx, int sy, uint start, uint lines, IntPtr bits, ref Native.BITMAPINFO i, uint use);
         static void Blit(Graphics g, IntPtr pic, int stride, int sx, int sy, int x, int y, int w, int h)
         {
@@ -344,8 +385,8 @@ namespace DeskFlip
                     Rectangle f = Fit();
                     using (Region rest = new Region(ClientRectangle)) { if (bmp != null) rest.Exclude(f); using (SolidBrush b = new SolidBrush(Color.Black)) g.FillRegion(b, rest); }
                     if (mem == IntPtr.Zero) return; bool changed = f != lastFit; lastFit = f; Rectangle v = Rectangle.Intersect(c, f);
-                    if (f.Width == bw && f.Height == bh) { Blit(g, mem, bw, v.X - f.X, v.Y - f.Y, v.X, v.Y, v.Width, v.Height); return; }
-                    if (vw == f.Width && vh == f.Height && view != IntPtr.Zero) Blit(g, view, vw, v.X - f.X, v.Y - f.Y, v.X, v.Y, v.Width, v.Height);
+                    if (f.Width == bw && f.Height == bh) { PaintRound(g, mem, bw, f, v); PaintSprite(g, c); return; }
+                    if (vw == f.Width && vh == f.Height && view != IntPtr.Zero) { PaintRound(g, view, vw, f, v); PaintSprite(g, c); }
                     else if (changed) System.Threading.ThreadPool.QueueUserWorkItem(delegate { Scale(Rectangle.Empty); try { BeginInvoke((Action)Invalidate); } catch { } }); return;
                 }
                 Rectangle pic = Rectangle.Intersect(c, new Rectangle(0, 0, bw, bh));
@@ -415,7 +456,7 @@ namespace DeskFlip
         {
             Activate(); waitingUp = false; { Native.POINT n; Native.GetCursorPos(out n); pressedAt = new Point(n.X, n.Y); }
             Point p = Spot();
-            if (Popup || Screen_) { Btn(2, 0, true); return; }
+            if (Screen_ && !dbl) CarryStart(p); if (Popup || Screen_) { Btn(2, 0, true); return; }
             // Ctrl+Alt and drag moves any window, from anywhere in it.
             if (Native.GetAsyncKeyState(0x11) < 0 && Native.GetAsyncKeyState(0x12) < 0) { Press(2, false); return; }
             if (Near(p, hitAt)) { Press(hit, dbl); return; }
@@ -440,6 +481,7 @@ namespace DeskFlip
         }
         void Release()
         {
+            if (Screen_) CarryEnd();
             if (framePress != 0)
             {
                 int f = framePress; framePress = 0; Capture = false;
@@ -548,7 +590,7 @@ namespace DeskFlip
             switch (msg)
             {
                 case 0x21: if (Popup) { m.Result = new IntPtr(3); return; } break;
-                case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } SendMove(p.X, p.Y); return; }
+                case 0x200: { if (waiting || framePress != 0 && buttons == 0 && Capture) { if (framePress == 0) return; } Point p = Spot(); if (buttons > 0 && !Popup && eng.Hands != null) { Native.POINT o; Native.GetCursorPos(out o); if (!Rectangle.Inflate(Bounds, 3, 3).Contains(o.X, o.Y)) eng.Hands.LeftPortal(this); } SendMove(p.X, p.Y); if (Screen_ && (armed || sprite != IntPtr.Zero && !putDown)) Carry(p); return; }
                 case 0x201: LeftDown(false); return;
                 case 0x203: LeftDown(true); return;
                 case 0x202: if (carrying == 2 || carrying == 1 && unchecked(Environment.TickCount - carriedAt) < 300) return; carrying = 0; if (waiting) waitingUp = true; else Release(); return;

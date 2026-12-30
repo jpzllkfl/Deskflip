@@ -41,7 +41,7 @@ For each tile it picks the cheapest of these:
 | Lossless, compressed | The same, on slower links |
 | JPEG, then lossless | Busy pictures on slow links: soft at once, then exact |
 
-| H.264 video | Areas that keep changing, such as a film. Sent exactly once they stop |
+| H.264 video | Any change too big to go through in about a hundredth of a second: a window being dragged, a page flicking by, a film. The film covers the whole picture, but only the parts that changed are drawn from it, and each is sent exactly a quarter of a second after it stops |
 
 The receiver confirms each update, and the sender never gets far ahead of it. A slow link lowers the frame rate instead of building up delay.
 
@@ -69,6 +69,18 @@ Each pair of PCs has one connection for input, where delay matters, and separate
 The PC that's playing something records its own output, a feature Windows calls loopback, and sends 10 ms at a time. It's sent as is on the local network and squeezed to a quarter over Tailscale. The other PC keeps about 60 ms in hand to ride out bumps, and skips ahead if it falls more than 200 ms behind. Two PCs can't play each other's sound at once, because it would echo.
 
 A microphone goes the other way along the same path. Only a driver can add a microphone to Windows, so the far end plays your voice into VB-CABLE, whose other end is one.
+
+## Far away
+
+Each connection keeps two numbers: how long a reply takes, and how much gets through. Only a picture that had to wait its turn says anything about the second, so distance isn't taken for slowness. A new picture is taken only when it would go straight through, which keeps old ones from queueing ahead of it.
+
+On another PC's whole screen, that PC says where the title bar under the pointer is and which window it belongs to. When you drag it, your PC lifts that window off the picture and moves it at once, and puts it down when the real one has caught up.
+
+Before a distant PC's first window is touched, it notes where all its windows are. They go back when you've been gone for 45 seconds, or as soon as somebody uses that PC's own mouse or keyboard.
+
+## Links
+
+When you've just clicked a browser window, the next click asks Windows' accessibility interface what's under the pointer. If it's a link to another site, the address goes to the PC with that browser window, which brings it forward and hands the address to that browser. Nothing is looked at unless a browser was clicked in the last minute.
 
 ## Webcam
 
@@ -122,6 +134,8 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Webcam.cs`, `Pads.cs`, `Notices.cs` | Webcam, controllers, notifications |
 | `Hands.cs` | Dragging files, and the helper |
 | `Clip.cs` | Clipboard and file transfer |
+| `Links.cs` | Links that open in the browser you clicked |
+| `Grab.cs` | Copying the screen fast, and judging the connection |
 | `Sound.cs` | Playing another PC's sound, lending it a microphone |
 | `Pills.cs` | Cards in the corner: progress, and who's using this PC |
 | `Apps.cs` | Start menu apps |

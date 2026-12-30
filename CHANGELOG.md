@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.3.0
+
+- **Much faster over the internet**, above all with a big or ultrawide screen from another PC. A drag, a scroll or a video now goes as video from the first moment, only what moved is redrawn, and the screen is copied by the graphics card. DeskFlip also no longer takes distance for a slow connection.
+- **Drag a window on another PC's screen and it moves with your mouse at once**, however far away that PC is.
+- **A distant PC is left as you found it.** When you stop using it, or somebody sits down at it, its windows go back exactly where they were.
+- **Links open in the browser window you just clicked.** Click a browser window on one PC, then a link on another, and it opens there. Nothing to set up.
+- **Pick your microphone, speakers and webcam** on a PC's page, and change them in the middle of a call. A meter shows that you're heard, and an unplugged headset no longer ends the call.
+- DeskFlip now says so when the other PC lacks VB-CABLE, speakers or Windows 11, instead of seeming to work. If VB-CABLE has made itself that PC's speakers, it gives the sound back to the real ones.
+- Parts of a window that had gone soft while moving stayed that way for as long as anything else on it changed, even a clock.
+
 ## 5.2.1
 
 - **Drop a file into another PC's window.** Drag a file from this PC onto a window that belongs to another one, such as a chat in its browser, and let go. The file is copied over and lands in that program. Before, the drop often never finished.

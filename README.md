@@ -15,6 +15,7 @@
 - **Switches your monitors for real.** DeskFlip tells each monitor to change to another PC's cable. You see that PC directly, at full resolution and refresh rate, with nothing streamed. Give one PC both monitors, or split them any way you like.
 - **Shares one keyboard and mouse.** Push the pointer across the gap between two monitors and you're on the other PC.
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
+- **Opens links where you want them.** Click a browser window, then a link on any PC, and it opens in that window.
 - **Moves files between PCs.** Drag them across and drop them on a folder, on a PC in the dock, or straight into another PC's window, such as a chat in its browser.
 - **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
 - **Plays another PC's sound here**, if you want it to, and lends it your microphone, webcam or game controller.
@@ -103,10 +104,12 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 Your work PC is in a Teams call and your headset is plugged into the personal one:
 
 1. On the work PC, install the free [VB-CABLE](https://vb-audio.com/Cable/) and restart it. It's a pretend microphone, which Windows needs and DeskFlip can't supply itself.
-2. On the personal PC, open the work PC's page. Turn on **Play it on this PC** and **Use this PC's microphone there**.
+2. On the personal PC, open the work PC's page. Turn on **Play it on this PC** and **Microphone**. The bar under it moves when you speak.
 3. In Teams on the work PC, choose **CABLE Output** as the microphone.
 
 While it's on, a card says who can hear you, with a button to stop.
+
+On the same page, pick which microphone, webcam and speakers this PC uses. You can change them in the middle of a call.
 
 **The webcam** works the same way, and needs Windows 11 on the work PC instead of VB-CABLE. Turn on **Camera** on its page, then choose **DeskFlip Camera** in Teams. Your webcam stays off until a program there opens it.
 
