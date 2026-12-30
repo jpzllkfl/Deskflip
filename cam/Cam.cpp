@@ -13,8 +13,12 @@
 #include <new>
 #include <string.h>
 
-// {8F2C1D64-3B7E-4E0A-9C55-2D1F0A6B7E31}
-static const GUID CLSID_DeskFlipCam = { 0x8f2c1d64, 0x3b7e, 0x4e0a, { 0x9c, 0x55, 0x2d, 0x1f, 0x0a, 0x6b, 0x7e, 0x31 } };
+// {8F2C1D64-3B7E-4E0A-9C55-2D1F0A6B7E31}. The tests make more of them, to play the part of webcams.
+#ifndef CAMERA
+#define CAMERA 0x31
+#define MEMORY L"Global\\DeskFlipCamera"
+#endif
+static const GUID CLSID_DeskFlipCam = { 0x8f2c1d64, 0x3b7e, 0x4e0a, { 0x9c, 0x55, 0x2d, 0x1f, 0x0a, 0x6b, 0x7e, CAMERA } };
 static const UINT32 W = 1280, H = 720; static const DWORD FRAME = W * H * 3 / 2;
 struct Head { LONG magic, w, h; volatile LONG seq, wanted; LONG spare[11]; };      // then two pictures, NV12; seq & 1 says which is whole
 static const LONG MAGIC = 0x314D4344;
@@ -33,7 +37,7 @@ struct Picture
     {
         if (!h && GetTickCount64() - tried > 500)
         {
-            tried = GetTickCount64(); m = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, L"Global\\DeskFlipCamera");
+            tried = GetTickCount64(); m = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, MEMORY);
             if (m) { h = (Head*)MapViewOfFile(m, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Head) + 2 * FRAME); if (!h || h->magic != MAGIC || h->w != (LONG)W || h->h != (LONG)H) Close(); }
         }
         if (h) { InterlockedExchange(&h->wanted, (LONG)GetTickCount()); LONG s = h->seq; if (s > 0) { memcpy(to, (BYTE*)(h + 1) + (s & 1 ? FRAME : 0), FRAME); if (h->magic == MAGIC) return; } if (h->magic != MAGIC) Close(); }

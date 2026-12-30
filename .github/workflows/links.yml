@@ -1,0 +1,25 @@
+# A link clicked on one PC opens in the browser window that was clicked on another.
+name: Links
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Links.cs', 'tests/LinkTest.cs', '.github/workflows/links.yml']
+permissions:
+  contents: read
+jobs:
+  links:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        shell: cmd
+        run: |
+          call build.cmd || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.LinkTest /out:out\LinkTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\LinkTest.cs || exit /b 1
+      - name: Click
+        shell: pwsh
+        run: |
+          & out\LinkTest.exe "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $r = $LASTEXITCODE
+          Get-Content "$env:TEMP\DeskFlipLinks\deskflip.log" -Tail 25 -ErrorAction SilentlyContinue
+          exit $r

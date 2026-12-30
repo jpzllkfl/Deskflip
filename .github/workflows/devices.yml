@@ -20,8 +20,8 @@ jobs:
       - name: Build
         shell: cmd
         run: |
-          call cam\build.cmd || exit /b 1
-          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.DeviceTest /out:out\DeviceTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\DeviceTest.cs || exit /b 1
+          call cam\build.cmd test || exit /b 1
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.DeviceTest /out:out\DeviceTest.exe /resource:out\DeskFlipCam.dll,DeskFlipCam.dll /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\DeviceTest.cs || exit /b 1
       - name: Notifications
         if: always()
         run: out\DeviceTest.exe note
@@ -32,6 +32,13 @@ jobs:
           $d = "$env:ProgramFiles\DeskFlipTest"; New-Item $d -ItemType Directory | Out-Null; Copy-Item out\DeskFlipCam.dll $d
           & out\DeviceTest.exe camera "$d\DeskFlipCam.dll"; $r = $LASTEXITCODE
           if ($r) { Get-Service FrameServer*; Get-PnpDevice -Class Camera, SoftwareDevice | Format-Table Status, FriendlyName, InstanceId -Wrap | Out-String -Width 200 }
+          exit $r
+      - name: A webcam lent to another PC
+        if: always()
+        shell: pwsh
+        run: |
+          $d = "$env:ProgramFiles\DeskFlipTest2"; New-Item $d -ItemType Directory | Out-Null; Copy-Item out\*.dll, out\DeviceTest.exe $d
+          & "$d\DeviceTest.exe" lend $d; $r = $LASTEXITCODE; Get-Content "$env:TEMP\DeskFlipLend\deskflip.log" -Tail 25 -ErrorAction SilentlyContinue
           exit $r
       - name: Controller
         if: always()

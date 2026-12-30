@@ -79,7 +79,7 @@ namespace DeskFlip
         public static bool Supported { get { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")) return int.Parse((string)k.GetValue("CurrentBuildNumber")) >= 22000; } catch { return false; } } }
         public static bool Built { get { return Assembly.GetExecutingAssembly().GetManifestResourceInfo("DeskFlipCam.dll") != null; } }
         // Windows loads the camera from a file every account can read but only administrators can change.
-        public static void Register(string dll)
+        static void Register(string dll, string name, string cls)
         {
             if (dll == null)
             {
@@ -87,15 +87,16 @@ namespace DeskFlip
                 dll = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "DeskFlipCam.dll"); bool same = false; try { same = File.Exists(dll) && SecureChannel.SameBytes(File.ReadAllBytes(dll), b); } catch (IOException) { }
                 if (!same) { string old = dll + ".old"; try { File.Delete(old); } catch { } if (File.Exists(dll)) try { File.Move(dll, old); } catch (IOException) { } File.WriteAllBytes(dll, b); }
             }
-            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64).CreateSubKey("SOFTWARE\\Classes\\CLSID\\" + Class)) { k.SetValue("", Name); using (Microsoft.Win32.RegistryKey i = k.CreateSubKey("InProcServer32")) { i.SetValue("", dll); i.SetValue("ThreadingModel", "Both"); } }
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64).CreateSubKey("SOFTWARE\\Classes\\CLSID\\" + cls)) { k.SetValue("", name); using (Microsoft.Win32.RegistryKey i = k.CreateSubKey("InProcServer32")) { i.SetValue("", dll); i.SetValue("ThreadingModel", "Both"); } }
         }
         public static void Unregister() { try { Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64).DeleteSubKeyTree("SOFTWARE\\Classes\\CLSID\\" + Class, false); } catch { } }
-        public Stage(string dll)
+        public Stage(string dll) : this(dll, Name, Class, "DeskFlipCamera") { }
+        public Stage(string dll, string name, string cls, string memory)
         {
             SA a = new SA(); a.n = Marshal.SizeOf(a); ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;LS)", 1, out a.sd, IntPtr.Zero);      // the camera service runs as Local Service
-            map = CreateFileMapping(new IntPtr(-1), ref a, 4, 0, Head + 2 * Frame, "Global\\DeskFlipCamera"); int e = Marshal.GetLastWin32Error(); LocalFree(a.sd); if (map == IntPtr.Zero) throw new IOException("camera memory, " + e); head = (int*)MapViewOfFile(map, 6, 0, 0, (UIntPtr)(uint)(Head + 2 * Frame)); if (head == null) throw new IOException("camera memory");
+            map = CreateFileMapping(new IntPtr(-1), ref a, 4, 0, Head + 2 * Frame, "Global\\" + memory); int e = Marshal.GetLastWin32Error(); LocalFree(a.sd); if (map == IntPtr.Zero) throw new IOException("camera memory, " + e); head = (int*)MapViewOfFile(map, 6, 0, 0, (UIntPtr)(uint)(Head + 2 * Frame)); if (head == null) throw new IOException("camera memory");
             head[3] = 0; head[4] = Environment.TickCount - 100000; head[1] = W; head[2] = H; Thread.MemoryBarrier(); head[0] = 0x314D4344;
-            try { MF.Start(); Register(dll); MF.Ok(MFCreateVirtualCamera(0, 0, 0, Name, Class, IntPtr.Zero, 0, out cam), "adding the camera"); MF.Ok(cam.Start(IntPtr.Zero), "starting the camera"); } catch { Dispose(); throw; }
+            try { MF.Start(); Register(dll, name, cls); MF.Ok(MFCreateVirtualCamera(0, 0, 0, name, cls, IntPtr.Zero, 0, out cam), "adding the camera"); MF.Ok(cam.Start(IntPtr.Zero), "starting the camera"); } catch { Dispose(); throw; }
         }
         // Somebody has it open.
         public bool Watched { get { return head != null && unchecked((uint)(Environment.TickCount - head[4])) < 2000; } }
