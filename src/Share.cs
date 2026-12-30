@@ -617,7 +617,7 @@ namespace DeskFlip
             {
                 peer = eng.Net.Find(To);
                 if (peer == null) return;
-                if (peer.Tail) rate = 4e6;
+                if (peer.Tail || peer.Distant) rate = 4e6;
                 while (!stop && !peer.Closed && (Screen || Native.IsWindow(Hwnd)))
                 {
                     bool min = !Popup && !Screen && Native.IsIconic(Hwnd);

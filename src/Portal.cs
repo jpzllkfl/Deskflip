@@ -293,6 +293,7 @@ namespace DeskFlip
             try { BeginInvoke((Action)delegate { if (resized || Screen_) Invalidate(); else Invalidate(dirty); }); } catch { }
         }
 
+        public uint At(int x, int y) { lock (gate) return mem == IntPtr.Zero || x >= bw || y >= bh ? 0 : ((uint*)mem)[(long)y * bw + x]; }      // for the tests
         Projector projector;
         void Photo(byte[] b, int w, int x, int y, int tw, int th)
         {

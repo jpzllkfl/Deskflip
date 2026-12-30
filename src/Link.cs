@@ -166,6 +166,7 @@ namespace DeskFlip
         public string Host;
         public bool WasNear;
         public bool Tail;           // reached over Tailscale
+        public bool Distant;        // for the tests: as if it were
         public string Id = "";      // proved by its key; empty for versions that had none
         public volatile bool Allowed;
         public string App = "", Macs = "";

@@ -1,0 +1,29 @@
+# How far behind a window from a distant PC is, over a pretend internet connection.
+name: Distance
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Share.cs', 'src/Portal.cs', 'src/Video.cs', 'src/Link.cs', 'tests/FarTest.cs', '.github/workflows/far.yml']
+permissions:
+  contents: read
+jobs:
+  far:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Add the codecs
+        shell: pwsh
+        run: |
+          Install-WindowsFeature Server-Media-Foundation | Out-Null
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class D { [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct M { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string n; public short a, b, s, e; public int f, x, y, o, p; public short c, d, g, h, i; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string q; public short l; public int bits, w, t, z, r; } [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref M m, int f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string d, int n, ref M m); }'
+          $m = New-Object D+M; $m.s = 220; [void][D]::EnumDisplaySettings($null, -1, [ref]$m); $m.w = 1920; $m.t = 1080; $m.f = 0x180000; "Screen: $([D]::ChangeDisplaySettings([ref]$m, 0))"
+      - name: Measure
+        shell: cmd
+        run: |
+          mkdir out
+          %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /target:exe /main:DeskFlip.FarTest /out:out\FarTest.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll src\*.cs tests\FarTest.cs || exit /b 1
+          out\FarTest.exe
+          set R=%ERRORLEVEL%
+          type "%TEMP%\DeskFlipFar\deskflip.log"
+          exit /b %R%
