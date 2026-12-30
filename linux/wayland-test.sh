@@ -19,16 +19,13 @@ ok "the pointer went to 200,150" "grep -qE 'x, y: (199|200)\.[0-9]+, (149|150)\.
 echo "--- KWin"; pkill wev; before=$(ls $XDG_RUNTIME_DIR)
 X=$(ls /usr/share/plasma-wayland-protocols/fake-input.xml); wayland-scanner client-header $X /tmp/fake-input.h && wayland-scanner private-code $X /tmp/fake-input.c && gcc -I/tmp -o /tmp/nudge linux/test/nudge.c /tmp/fake-input.c -lwayland-client || echo "FAIL the nudger didn't build"
 cat > /tmp/kde.sh <<'C'
-export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 XDG_CURRENT_DESKTOP=KDE KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; unset SWAYSOCK WAYLAND_DISPLAY
+export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; unset SWAYSOCK WAYLAND_DISPLAY
 kwin_wayland --virtual --socket kde-0 --width 1280 --height 720 --output-count 2 --no-lockscreen >/tmp/kwin.log 2>&1 &
-for i in $(seq 60); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; export WAYLAND_DISPLAY=kde-0
+for i in $(seq 60); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; export WAYLAND_DISPLAY=kde-0 XDG_CURRENT_DESKTOP=KDE
 kscreen-doctor -j 2>&1 | tr -d ' \n' | grep -oE '"(connected|enabled|name|pos|scale|size|rotation)":("[^"]*"|[^,{]*|{[^}]*})' | tr '\n' ' ' | cut -c1-500; echo
 (sleep 6; /tmp/nudge 400 300; sleep .4; /tmp/nudge 0 200) &
 DESKFLIP_ACT="edge;clip" timeout 60 mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; kill %1; exit $r
 C
 useradd -m tester 2>/dev/null; mkdir -m 700 /tmp/rt /tmp/dfk; chown tester /tmp/rt /tmp/dfk; chmod 666 /dev/uinput; chmod 644 $exe; rm -f /tmp/kwin.log
-pacman -S --noconfirm --needed gdb >/dev/null 2>&1
-v() { echo "=== $1"; su tester -c "export XDG_RUNTIME_DIR=/tmp/rt HOME=/home/tester $2; timeout -s KILL 5 dbus-run-session kwin_wayland --virtual --socket k$RANDOM $3 >/tmp/v.log 2>&1; echo exit \$?"; tail -3 /tmp/v.log; rm -f /tmp/v.log; }
-v bare "" ""; v lock "" "--no-lockscreen"; v size "" "--width 1280 --height 720"; v two "" "--output-count 2"; v type "XDG_SESSION_TYPE=wayland" ""; v seat "LIBSEAT_BACKEND=" ""; v soft "LIBGL_ALWAYS_SOFTWARE=1" ""; v perm "KWIN_WAYLAND_NO_PERMISSION_CHECKS=1" ""; v kde "XDG_CURRENT_DESKTOP=KDE KDE_FULL_SESSION=true KDE_SESSION_VERSION=6" ""
-echo "=== gdb"; su tester -c "export XDG_RUNTIME_DIR=/tmp/rt HOME=/home/tester KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 LIBGL_ALWAYS_SOFTWARE=1; timeout -s KILL 40 dbus-run-session gdb -batch -ex run -ex bt --args kwin_wayland --virtual --width 1280 --height 720 --output-count 2 --no-lockscreen --socket k9 2>&1 | grep -E '^#|SIG|rror' | head -20"
-exit 1
+timeout -s KILL 90 su tester -c "XDG_RUNTIME_DIR=/tmp/rt DESKFLIP_DIR=/tmp/dfk XDG_SESSION_TYPE=wayland dbus-run-session bash /tmp/kde.sh $exe"; ok "Plasma" "[ $? = 0 ]"
+pkill sway; [ $bad = 0 ] && echo "Wayland passed" || { echo FAILED; tail -15 /tmp/sway.log; exit 1; }
