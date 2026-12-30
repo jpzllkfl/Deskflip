@@ -53,7 +53,7 @@ public:
     HRESULT Init()
     {
         CHECK(MFCreateEventQueue(&events)); wake = CreateEventW(0, FALSE, FALSE, 0); IMFMediaType* t = 0; CHECK(MFCreateMediaType(&t));
-        t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12); t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive); t->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE); t->SetUINT32(MF_MT_FIXED_SIZE_SAMPLES, TRUE); t->SetUINT32(MF_MT_SAMPLE_SIZE, FRAME); t->SetUINT32(MF_MT_DEFAULT_STRIDE, W); t->SetUINT32(MF_MT_AVG_BITRATE, FRAME * 8 * 30);
+        t->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video); t->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12); t->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive); t->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE); t->SetUINT32(MF_MT_FIXED_SIZE_SAMPLES, TRUE); t->SetUINT32(MF_MT_SAMPLE_SIZE, FRAME); t->SetUINT32(MF_MT_DEFAULT_STRIDE, W); t->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709); t->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235); t->SetUINT32(MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709); t->SetUINT32(MF_MT_AVG_BITRATE, FRAME * 8 * 30);
         MFSetAttributeSize(t, MF_MT_FRAME_SIZE, W, H); MFSetAttributeRatio(t, MF_MT_FRAME_RATE, 30, 1); MFSetAttributeRatio(t, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
         HRESULT hr = MFCreateStreamDescriptor(0, 1, &t, &sd); if (SUCCEEDED(hr)) { Ptr<IMFMediaTypeHandler> h; hr = sd->GetMediaTypeHandler(&h); if (SUCCEEDED(hr)) hr = h->SetCurrentMediaType(t); } t->Release(); CHECK(hr);
         CHECK(MFCreateAttributes(&attrs, 4)); Mark(attrs); Ptr<IMFAttributes> a; if (SUCCEEDED(sd->QueryInterface(IID_PPV_ARGS(&a)))) Mark(a); return S_OK;

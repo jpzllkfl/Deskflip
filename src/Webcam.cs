@@ -88,7 +88,7 @@ namespace DeskFlip
         }
         // Somebody has it open.
         public bool Watched { get { return head != null && unchecked((uint)(Environment.TickCount - head[4])) < 2000; } }
-        public void Show(uint* p, int stride) { Nv12.From(p, stride, W, H, 1, W, H, nv); int n = head[3] + 1; if (n < 1) n = 1; Marshal.Copy(nv, 0, (IntPtr)((byte*)head + Head + (n % 2 != 0 ? Frame : 0)), Frame); Thread.MemoryBarrier(); head[3] = n; }
+        public void Show(uint* p, int stride) { Nv12.From(p, stride, W, H, 1, W, H, nv, true); int n = head[3] + 1; if (n < 1) n = 1; Marshal.Copy(nv, 0, (IntPtr)((byte*)head + Head + (n % 2 != 0 ? Frame : 0)), Frame); Thread.MemoryBarrier(); head[3] = n; }
         public void Blank() { if (head != null) head[3] = 0; }
         public void Dispose() { if (cam != null) { cam.Stop(); cam.Remove(); Marshal.ReleaseComObject(cam); cam = null; } if (head != null) { head[0] = 0; UnmapViewOfFile((IntPtr)head); head = null; } if (map != IntPtr.Zero) CloseHandle(map); map = IntPtr.Zero; }
     }

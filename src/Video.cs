@@ -74,8 +74,10 @@ namespace DeskFlip
     // Film is stored as brightness for every pixel and colour for every four. Both ends use these same sums.
     static unsafe class Nv12
     {
-        public static void From(uint* p, int stride, int w, int h, int by, int ow, int oh, byte[] o)
+        // HD cameras weigh the colours differently from what windows are sent with.
+        public static void From(uint* p, int stride, int w, int h, int by, int ow, int oh, byte[] o, bool hd = false)
         {
+            int yr = hd ? 47 : 66, yg = hd ? 157 : 129, yb = hd ? 16 : 25, ur = hd ? -26 : -38, ug = hd ? -86 : -74, vg = hd ? -102 : -94, vb = hd ? -10 : -18;
             fixed (byte* o0 = o)
             {
                 byte* q = o0; Parallel.For(0, oh / 2, delegate(int j)
@@ -83,13 +85,13 @@ namespace DeskFlip
                     byte* y0 = q + (long)j * 2 * ow, y1 = y0 + ow, c = q + (long)ow * oh + (long)j * ow; uint* a = p + (long)Math.Min(h - 1, j * 2 * by) * stride, b = p + (long)Math.Min(h - 1, (j * 2 + 1) * by) * stride;
                     for (int i = 0; i < ow; i += 2)
                     {
-                        int x0 = Math.Min(w - 1, i * by), x1 = Math.Min(w - 1, (i + 1) * by); uint A = a[x0], B = a[x1], C = b[x0], D = b[x1]; y0[i] = Y(A); y0[i + 1] = Y(B); y1[i] = Y(C); y1[i + 1] = Y(D);
-                        int r = (int)((A >> 16 & 255) + (B >> 16 & 255) + (C >> 16 & 255) + (D >> 16 & 255) + 2) >> 2, g = (int)((A >> 8 & 255) + (B >> 8 & 255) + (C >> 8 & 255) + (D >> 8 & 255) + 2) >> 2, l = (int)((A & 255) + (B & 255) + (C & 255) + (D & 255) + 2) >> 2; c[i] = (byte)((-38 * r - 74 * g + 112 * l + 128 >> 8) + 128); c[i + 1] = (byte)((112 * r - 94 * g - 18 * l + 128 >> 8) + 128);
+                        int x0 = Math.Min(w - 1, i * by), x1 = Math.Min(w - 1, (i + 1) * by); uint A = a[x0], B = a[x1], C = b[x0], D = b[x1]; y0[i] = Y(A, yr, yg, yb); y0[i + 1] = Y(B, yr, yg, yb); y1[i] = Y(C, yr, yg, yb); y1[i + 1] = Y(D, yr, yg, yb);
+                        int r = (int)((A >> 16 & 255) + (B >> 16 & 255) + (C >> 16 & 255) + (D >> 16 & 255) + 2) >> 2, g = (int)((A >> 8 & 255) + (B >> 8 & 255) + (C >> 8 & 255) + (D >> 8 & 255) + 2) >> 2, l = (int)((A & 255) + (B & 255) + (C & 255) + (D & 255) + 2) >> 2; c[i] = (byte)((ur * r + ug * g + 112 * l + 128 >> 8) + 128); c[i + 1] = (byte)((112 * r + vg * g + vb * l + 128 >> 8) + 128);
                     }
                 });
             }
         }
-        static byte Y(uint v) { return (byte)((66 * (int)(v >> 16 & 255) + 129 * (int)(v >> 8 & 255) + 25 * (int)(v & 255) + 128 >> 8) + 16); }
+        static byte Y(uint v, int r, int g, int b) { return (byte)((r * (int)(v >> 16 & 255) + g * (int)(v >> 8 & 255) + b * (int)(v & 255) + 128 >> 8) + 16); }
         static uint C(int v) { return (uint)(v < 0 ? 0 : v > 255 ? 255 : v); }
         public static void To(byte[] s, int sw, int sh, uint* p, int stride, int w, int h, int by)
         {

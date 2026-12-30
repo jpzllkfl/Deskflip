@@ -14,6 +14,7 @@ namespace DeskFlip
         static int bad; static void Is(bool ok, string s) { Console.WriteLine((ok ? "ok   " : "FAIL ") + s); if (!ok) bad++; }
         static int Main(string[] a)
         {
+            if (a[0] == "hold") { using (PadBus b = new PadBus()) { b.Set(0, new byte[12]); Thread.Sleep(600000); } return 0; }
             try { if (a[0] == "note") Note(); else if (a[0] == "camera") Camera(Path.GetFullPath(a[1])); else Pad(); } catch (Exception e) { Console.WriteLine("FAIL " + e); return 1; }
             Console.WriteLine(bad == 0 ? a[0] + " works" : "FAIL"); return bad;
         }
