@@ -10,7 +10,7 @@ It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be
 
 | Command | Does | From a phone |
 |---|---|---|
-| `layout 1` to `layout 9` | Switches to a saved layout | Yes |
+| `layout 1` to `layout 9`, or `layout Work` | Switches to a saved layout, by number or name | Yes |
 | `home` | Every screen to the PC with the keyboard | Yes |
 | `show Work left` | Puts a PC on one screen: left, right, top, bottom or a number | Yes |
 | `brightness 40`, `contrast 60` | Sets every monitor, 0 to 100 | Yes |
@@ -18,6 +18,9 @@ It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be
 | `lock`, `sleep` | Every PC, or one: `lock Work` | Yes |
 | `wake Plex` | Wakes a sleeping PC | Yes |
 | `copy some text` | Puts text on the clipboard | Yes |
+| `open https://example.com on Work` | Opens a web address on a PC | No |
+| `mic Work`, `mic off` | Lends that PC this one's microphone | No |
+| `listen` | Waits for something said, like Ctrl+Alt+Space | No |
 | `restart`, `off` | Every PC, or one. Programs with unsaved work can still stop it | No |
 | `desk`, `find`, `history`, `shot` | Opens Desk view, file search or clipboard history, or copies the screen | No |
 | `status` | Everything DeskFlip knows about your screens and PCs, as JSON | Yes |

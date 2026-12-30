@@ -26,7 +26,7 @@ namespace DeskFlip
             line = (line ?? "").Trim(); int sp = line.IndexOf(' '); string c = (sp < 0 ? line : line.Substring(0, sp)).ToLowerInvariant(), a = sp < 0 ? "" : line.Substring(sp + 1).Trim(); int n;
             switch (c)
             {
-                case "layout": if (!int.TryParse(a, out n) || n < 1 || n > 9) return "Say which layout, 1 to 9."; if (!SceneList().Exists(delegate(KeyValuePair<int, string> k) { return k.Key == n; })) return "There's no layout " + n + "."; Do(n); return "ok";
+                case "layout": if (!int.TryParse(a, out n)) foreach (KeyValuePair<int, string> k in SceneList()) if (string.Equals(k.Value, a, StringComparison.OrdinalIgnoreCase)) n = k.Key; if (n < 1 || n > 9) return "Say which layout, 1 to 9, or its name."; if (!SceneList().Exists(delegate(KeyValuePair<int, string> k) { return k.Key == n; })) return "There's no layout " + n + "."; Do(n); return "ok";
                 case "home": Do(0); return "ok";
                 case "show":
                 {

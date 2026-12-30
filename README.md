@@ -6,7 +6,7 @@
 
 ![Desk view: two monitors, one showing each PC, with a third PC's windows below](docs/images/desk-view.png)
 
-**[Download the latest version](https://github.com/jpzllkfl/Deskflip/releases/latest)** (Windows 10 or 11, 64-bit). There's an early [version for Linux](linux/README.md) too.
+**[Download the latest version](https://github.com/jpzllkfl/Deskflip/releases/latest)** (Windows 10 or 11, 64-bit). There are early versions for [Linux](linux/README.md) and [Mac](mac/README.md) too.
 
 <sub>Pictures are from a test setup, so the windows look plainer than on Windows.</sub>
 
@@ -17,12 +17,12 @@
 - **Moves windows between PCs.** Drag a window across the gap and keep going. It snaps, resizes, minimizes and sits on the taskbar like a local one, while its program keeps running where it was.
 - **Moves files between PCs.** Drag them across and drop them on a folder, or on a PC in the dock.
 - **Shares the clipboard.** Copy text, pictures or files on one PC and paste on another. Copies go straight to the PCs you're using with this one. Password managers are skipped.
-- **Plays another PC's sound here**, if you want it to.
+- **Plays another PC's sound here**, if you want it to, and lends it the microphone you're wearing.
 - **Opens apps from any PC.** Start typing in Desk view and pick one from any PC's Start menu.
 - **Reaches PCs anywhere with [Tailscale](https://tailscale.com).** Your PCs on the same Tailscale account find each other, with no pairing code and no setup.
 - **Finds a file on any PC**, keeps a **clipboard history** across them, and dims every monitor with one slider.
 - **Does things by itself:** layouts by time of day or by program, and programs that always open on the screen you like.
-- **Answers to your phone**, scripts and Stream Deck.
+- **Answers to your phone**, your voice, scripts and Stream Deck.
 - **Updates itself.** One click updates every connected PC.
 
 ## Two kinds of PC
@@ -34,7 +34,7 @@
 | Best for | Everything, including games and video | Windows, documents, code, admin work |
 | How to use it | Switch a monitor to it | Open its whole screen on a monitor, or just the windows you want |
 
-A PC with no cable to your monitors can only appear by sending its picture, and no software gets around that. DeskFlip sends only what changed. Scrolling is sent as movement instead of new pixels. On a fast link the picture is lossless. On a slow one, busy areas arrive soft and then sharpen.
+A PC with no cable to your monitors can only appear by sending its picture, and no software gets around that. DeskFlip sends only what changed. Scrolling is sent as movement instead of new pixels. On a fast link the picture is lossless. On a slow one, busy areas arrive soft and then sharpen. Moving pictures are sent as video while they move.
 
 ## Install
 
@@ -69,6 +69,8 @@ To remove it, run `Uninstall.cmd`.
 | `V` | Clipboard history |
 | `F` | Find a file on any PC |
 | `S` | Copy a picture of this screen |
+| `O` | Open the link you copied on the other PC |
+| `Space` | Say what you want, like "dim the screens" |
 | `Enter` | Send the active window to the other PC's screen, or back |
 | Drag with the mouse | Move a window from another PC, from anywhere in it |
 
@@ -94,6 +96,16 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 
 ![The Automation page](docs/images/automation.png)
 
+## Calls with one headset
+
+Your work PC is in a Teams call and your headset is plugged into the personal one:
+
+1. On the work PC, install the free [VB-CABLE](https://vb-audio.com/Cable/) and restart it. It's a pretend microphone, which Windows needs and DeskFlip can't supply itself.
+2. On the personal PC, open the work PC's page. Turn on **Play it on this PC** and **Use this PC's microphone there**.
+3. In Teams on the work PC, choose **CABLE Output** as the microphone.
+
+While it's on, a card says who can hear you, with a button to stop.
+
 ## Sleep and lock screens
 
 - **While you're using any PC on the desk, the others stay awake.** Turn off **Keep my PCs awake together** if you'd rather they didn't. It doesn't stop a PC from locking.
@@ -107,7 +119,8 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 - Without **Unlock from other PCs**, another PC's lock screen, sign-in screen and administrator prompts can't be controlled.
 - A disk password or PIN asked for before Windows starts has to be typed at the PC.
 - Protected video, such as Netflix in some browsers, shows black in a window from another PC.
-- Another PC's sound arrives about a tenth of a second late. Microphones aren't shared, so take calls on the PC you're sitting at.
+- Another PC's sound arrives about a tenth of a second late, and so does your voice on a call there. Webcams aren't shared.
+- Video needs a decent link and works best in one window. For games and films, switch the monitor to that PC.
 - Files are limited to 2 GB per drag by default. `max_file_mb` in the settings file changes it.
 
 ## Security
@@ -122,9 +135,11 @@ Click a PC on the PCs page to limit it. For example, your work PC can share your
 - Updates come only from this repository's releases, and each download is checked against the SHA-256 that GitHub publishes. That protects against a damaged or swapped download. It doesn't protect against someone who can publish releases here. Signing does, once it's switched on: see [Releasing](docs/releasing.md). You can turn off automatic updates in Settings.
 - **Clipboard history** stays in memory and is gone when DeskFlip restarts. Password managers are skipped.
 - **File search** covers your Desktop, Documents, Downloads, Pictures, Videos and Music. An allowed PC that may exchange files can search those and fetch from them, and each fetch is written in the connection history.
-- **The phone remote** is off until you turn it on. It answers only your own network and tailnet, needs a six-digit code once for each phone, and can't type, open programs, restart a PC or read your clipboard. Its page isn't encrypted on your Wi-Fi, so leave it off on networks you share with people you don't trust.
+- **The phone remote** is off until you turn it on. It answers only your own network and tailnet, needs a six-digit code once for each phone, and can't type, open programs, restart a PC or read your clipboard. It can see your screen only if you turn that on separately, and a card says when it does. Its page isn't encrypted on your Wi-Fi, so leave it off on networks you share with people you don't trust.
+- **The settings file**, which holds the list of allowed PCs, can be changed only by an administrator. Before 5.1, any program running as you could change it. It's in `Program Files\DeskFlip\Settings`, and uninstalling moves it back to your own folder.
+- **The microphone** goes to another PC only after you turn it on here, and a card shows the whole time. **Voice** listens for a few seconds after its shortcut and at no other time, and nothing is recorded or sent anywhere.
 - **Commands** are accepted only from programs running as you on the same PC.
-- **An organization can fix settings** in the registry under `HKLM\SOFTWARE\Policies\DeskFlip`, using the names from the settings file: `share_clipboard`, `share_files`, `share_windows`, `share_input`, `use_tailscale`, `auto_update`, `phone`, `history`, `new_pcs`, `max_file_mb`, `keep_awake`, `cross_edges`, `dock`.
+- **An organization can fix settings** in the registry under `HKLM\SOFTWARE\Policies\DeskFlip`, using the names from the settings file: `share_clipboard`, `share_files`, `share_windows`, `share_input`, `use_tailscale`, `auto_update`, `phone`, `phone_sees`, `glow`, `history`, `new_pcs`, `max_file_mb`, `keep_awake`, `cross_edges`, `dock`.
 - DeskFlip never logs keystrokes or clipboard contents. It contacts GitHub to check for updates, and nothing else outside your own PCs.
 - Security software may flag it, because sharing a keyboard uses the same Windows feature a keylogger would. All the source is here.
 - On a PC your employer owns, check that you're allowed to run it. Clipboard, file and window sharing can each be turned off.
@@ -141,6 +156,7 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 | A Tailscale PC doesn't appear | Check that both PCs are signed in to the same account and that neither is a tagged device. |
 | A PC says it needs an update | Choose **Update it** on the PCs page, or run the newest `Install.cmd` there. |
 | A PC won't wake | Turn on Wake on LAN in its BIOS and in its network card's settings. |
+| The other side of a call can't hear you | Pick **CABLE Output** as the microphone in the calling app. On this PC, allow desktop apps under Windows' Settings, Privacy, Microphone. |
 | Windows bunch up on one screen | The monitor disappears from Windows when it switches away. An HDMI dummy plug fixes that. |
 
 On the Monitors page, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.

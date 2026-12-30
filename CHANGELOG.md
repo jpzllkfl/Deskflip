@@ -1,5 +1,19 @@
 # Changelog
 
+## 5.1.0
+
+- **Video from another PC plays smoothly.** When part of a window or screen keeps changing, that part is sent as H.264 video. It turns back into an exact picture as soon as it stops.
+- **Your headset on any PC.** Turn on **Use this PC's microphone there** on a PC's page and take a call on it with the headset plugged in here. The other PC needs the free [VB-CABLE](https://vb-audio.com/Cable/).
+- **Big transfers carry on after a dropped connection**, instead of starting again.
+- **Open a link on the other PC** with `Ctrl+Alt+O`: copy an address first, and it opens there for real.
+- **Say what you want.** Press `Ctrl+Alt+Space`, then "show work on the left" or "dim the screens". It listens for a few seconds after the key, and Windows does the recognizing on your PC.
+- **See the screen from your phone**, if you turn it on under the phone remote. A card on the PC shows when a phone is watching.
+- **A line of light** round the screen the mouse has just arrived on, in that PC's colour.
+- **Settings are protected.** They move to a folder only administrators can change, so another program can't quietly add itself to your allowed PCs.
+- **DeskFlip for Mac**, brand new and early. See [mac](mac/README.md).
+- **Linux** now shares pictures and files too.
+- Automation and scripts can call a layout by its name: `layout Work`.
+
 ## 5.0.0
 
 Includes everything in 4.1.1 and 4.2.0 below.

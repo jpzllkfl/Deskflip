@@ -1,6 +1,6 @@
 # The connection between PCs
 
-For anyone writing DeskFlip for another system. `src/Link.cs`, `src/Trust.cs`, `src/Tail.cs`, `src/Config.cs`, `src/Layout.cs` and the shared half of `src/Monitors.cs` build without Windows, and are the reference. `linux/DeskFlip.cs` is a small, complete example of what goes around them.
+For anyone writing DeskFlip for another system. `src/Link.cs`, `src/Trust.cs`, `src/Tail.cs`, `src/Config.cs`, `src/Layout.cs` and the shared half of `src/Monitors.cs` build without Windows, and are the reference. `lite/Lite.cs` with `linux/Linux.cs` is a small, complete example of what goes around them.
 
 **Finding each other.** Every 3 seconds each PC broadcasts a UDP packet on port 47800: 32 bytes of HMAC-SHA256, then `DFB1|name|port`. The key is PBKDF2 of the pairing code (SHA-1, 50,000 rounds, salt `DeskFlip.v1.link`, 32 bytes). The PC whose name sorts first makes the TCP connection.
 

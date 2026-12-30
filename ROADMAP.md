@@ -1,6 +1,15 @@
 # Roadmap
 
-What's left after 5.0. Size is a rough guide: **S** is a sitting, **M** is several, **L** is a project of its own.
+What's left after 5.1. Size is a rough guide: **S** is a sitting, **M** is several, **L** is a project of its own.
+
+## First: real desks
+
+Everything is tested by machines: Windows, Linux and Mac on GitHub, and a simulated desk with several PCs. Some things only a real desk can show:
+
+- Brightness, and monitors one above the other, on real monitors.
+- A real Teams call with a headset on another PC.
+- Video between two PCs with ordinary graphics cards.
+- Linux and Mac on a desk with Windows PCs.
 
 ## Waiting on a decision or a purchase
 
@@ -9,43 +18,34 @@ What's left after 5.0. Size is a rough guide: **S** is a sitting, **M** is sever
 | Signed updates | The code is in. Create the key once, see [Releasing](docs/releasing.md) |
 | No more "unknown publisher" warning | A code-signing certificate, paid for every year |
 | Letting others use or contribute to the code | Choosing a licence |
-| Mac version | A Mac to build and test on, and a paid Apple developer account to install cleanly |
-| iPhone and iPad app | The same. The phone page covers the remote part today |
+| A Mac version that installs without warnings, and an iPhone or iPad app | A paid Apple developer account |
 | Outside security review | Someone independent, before recommending this to people with something to lose |
+
+## Waiting on a driver
+
+Windows accepts new devices only from signed drivers, which need the certificate above and Microsoft's approval.
+
+| What | Until then |
+|---|---|
+| A microphone without VB-CABLE | VB-CABLE is free and does the job |
+| Webcam on any PC | Plug it into the PC with the call |
+| Game controllers and pens | Plug them into the PC with the game |
 
 ## Next
 
 | What | Why | Size |
 |---|---|---|
-| Try 5.0 on real desks | Brightness, stacked monitors and Linux have only met stand-in monitors | S |
-| Resume big transfers | Carry on after a dropped connection instead of starting again | M |
-| Settings only administrators can change | Today another program running as you could edit the list of allowed PCs | M |
-| Smooth video from far PCs (H.264 or HEVC on the graphics card) | Today's picture is best at text. Video over the network is choppy | L |
-| Microphone and headset on any PC | Take a Teams call on the work PC with the headset on the personal one. Needs a virtual sound device, so a signed driver | L |
-| Webcam on any PC | The same idea and the same driver problem | L |
-| Game controllers and pens | Also a driver | L |
-| One notification centre | Windows only shows notifications to apps installed as packages, so DeskFlip would need a second form of installer | M |
-
-## Linux
-
-| What | Size |
-|---|---|
-| Files and pictures on the clipboard | M |
-| Being the PC with the keyboard | M |
-| Wayland. [lan-mouse](https://github.com/feschber/lan-mouse) shows it can be done on GNOME and KDE Plasma through their input portals | M |
-| Windows and screens over the network | L |
-| A settings window, and updating by itself | M |
-
-## Mac, when there's a Mac
-
-The shared core should build there as it does on Linux. [m1ddc](https://github.com/waydabber/m1ddc) shows monitors can be switched over USB-C and DisplayPort on Apple Silicon. The order would be keyboard, mouse and switching (**M**), then clipboard with Ctrl and Cmd translated (**M**), then windows (**L**).
+| One notification centre | Windows only shows notifications to apps installed as packages, so DeskFlip would need a second form of installer, and a certificate | M |
+| Linux or Mac as the PC with the keyboard | Today they can be used from a Windows PC, not the other way round | M |
+| Pictures and files copied from a Mac | They already go to it | S |
+| Linux on Wayland | [lan-mouse](https://github.com/feschber/lan-mouse) shows it can be done on GNOME and KDE Plasma through their input portals | M |
+| A settings window and automatic updates on Linux and Mac | Both use commands today | M |
+| Linux and Mac windows and screens over the network | Moving windows works between Windows PCs only | L |
 
 ## The fun ones
 
-- An iPad or an old laptop as a third monitor for whichever PC you like.
-- A strip of light around the active screen in that PC's colour, on the monitor or on smart lights behind it.
-- Talk to it: "put the server on the left".
-- Hold Shift while dragging a browser window and the page opens for real on the other PC.
+- An iPad or an old laptop as a third monitor for whichever PC you like. The phone page can already show a screen.
+- Smart lights behind the monitors in the active PC's colour.
 - Sit down at another desk with DeskFlip and your layout appears.
 - A scrubber through what was open where, for getting back to this morning's setup.
 

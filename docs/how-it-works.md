@@ -41,6 +41,8 @@ For each tile it picks the cheapest of these:
 | Lossless, compressed | The same, on slower links |
 | JPEG, then lossless | Busy pictures on slow links: soft at once, then exact |
 
+| H.264 video | Areas that keep changing, such as a film. Sent exactly once they stop |
+
 The receiver confirms each update, and the sender never gets far ahead of it. A slow link lowers the frame rate instead of building up delay.
 
 A whole screen works the same way, using the monitor instead of a window.
@@ -66,6 +68,16 @@ Each pair of PCs has one connection for input, where delay matters, and separate
 
 The PC that's playing something records its own output, a feature Windows calls loopback, and sends 10 ms at a time. It's sent as is on the local network and squeezed to a quarter over Tailscale. The other PC keeps about 60 ms in hand to ride out bumps, and skips ahead if it falls more than 200 ms behind. Two PCs can't play each other's sound at once, because it would echo.
 
+A microphone goes the other way along the same path. Only a driver can add a microphone to Windows, so the far end plays your voice into VB-CABLE, whose other end is one.
+
+## Files that stop halfway
+
+If the connection drops during a transfer of files, both ends hold on to it for three minutes. When the PCs meet again, the receiver says how much of which file it has, and the sender carries on from there.
+
+## Settings
+
+The settings hold the list of allowed PCs, so they're kept in `Program Files\DeskFlip\Settings`, in a folder for each Windows user that only administrators and the system can change. DeskFlip can because it runs as administrator. Settings from earlier versions are moved there once.
+
 ## Updates
 
 DeskFlip checks this repository's releases every six hours and picks the highest version number. It downloads `DeskFlip.zip` over HTTPS, compares it with the SHA-256 GitHub lists for it, renames the running program and puts the new one in its place. If any step fails, the old one goes back. "Update every PC" tells the others to fetch it from GitHub themselves, so one PC can't hand another a modified program. If `SignKey` in `Update.cs` is set, the release also needs a signature made with the matching key.
@@ -76,7 +88,7 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 
 | File | Holds |
 |---|---|
-| `Layout.cs`, `Rules.cs` | Which PC is on which monitor, what automation is made of. Shared with Linux |
+| `Layout.cs`, `Rules.cs` | Which PC is on which monitor, what automation is made of. Shared with Linux and Mac |
 | `Command.cs` | One list of commands for automation, phones and scripts |
 | `Auto.cs` | Times, programs and where windows open |
 | `Picker.cs` | Clipboard history and file search |
@@ -93,9 +105,11 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Share.cs` | Capturing and sending windows and screens |
 | `Portal.cs` | Showing windows from other PCs |
 | `Pixels.cs` | Picture codec and scroll detection |
+| `Video.cs` | H.264, through the codec in Windows |
+| `Voice.cs` | Listening for a spoken command |
 | `Hands.cs` | Dragging files, and the helper |
 | `Clip.cs` | Clipboard and file transfer |
-| `Sound.cs` | Playing another PC's sound |
+| `Sound.cs` | Playing another PC's sound, lending it a microphone |
 | `Pills.cs` | Cards in the corner: progress, and who's using this PC |
 | `Apps.cs` | Start menu apps |
 | `Desk.cs` | Desk view |
@@ -104,5 +118,7 @@ Everything is in `src`, written in C# 5 so the compiler in Windows can build it.
 | `Update.cs` | Updates, and the version number |
 | `Signing.cs` | Signing releases |
 | `Config.cs`, `Native.cs` | Settings file, Windows calls |
+
+`lite/Lite.cs` is the smaller engine that Linux and Mac share. `linux/Linux.cs` and `mac/Mac.cs` are the parts that touch each system.
 
 Any change to the messages in `Link.cs` needs a new protocol tag there, so that mismatched versions refuse each other instead of misreading.

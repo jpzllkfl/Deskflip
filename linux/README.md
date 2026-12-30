@@ -1,6 +1,6 @@
 # DeskFlip for Linux
 
-Puts a Linux PC on the same desk as your Windows ones: switch a monitor to it, push the mouse across, type, and copy text both ways.
+Puts a Linux PC on the same desk as your Windows ones: switch a monitor to it, push the mouse across, type, and copy text, pictures and files both ways.
 
 **It's new.** It has been tested on a real X server against the Windows app, with stand-in monitors. It hasn't been tried on real monitors yet.
 
@@ -8,7 +8,7 @@ Puts a Linux PC on the same desk as your Windows ones: switch a monitor to it, p
 |---|---|
 | Switching monitors, brightness and contrast | Being the PC the keyboard is plugged into |
 | Keyboard and mouse from a Windows PC, across the gap and back | Wayland (monitors still switch; keyboard and mouse need an X11 session) |
-| Text on the clipboard, both ways | Files, pictures, and windows or screens over the network |
+| Text, pictures and files on the clipboard, both ways | Windows or screens over the network |
 | Approving, removing and limiting PCs | A settings window |
 | Lock, sleep, restart and wake from other PCs | Unlocking, and updating by itself |
 
