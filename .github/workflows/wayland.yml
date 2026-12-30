@@ -18,7 +18,7 @@ jobs:
           sudo modprobe uinput; sudo modprobe evdev || true; sudo modprobe vgem || true; sudo modprobe vkms || true; ls -la /dev/dri || true; ls -la /dev/uinput /dev/input | head
       - name: Test on Arch
         run: |
-          docker run --rm -e QUICK=1 --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/deskflip" archlinux:latest bash -c '
+          docker run --rm -e QUICK=1 -e PEEK=1 --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/deskflip" archlinux:latest bash -c '
             pacman -Syu --noconfirm --needed mono sway seatd wev wl-clipboard kwin kscreen xorg-xrandr glib2 dbus procps-ng ttf-dejavu gcc pkgconf wayland plasma-wayland-protocols mesa featherpad qt6-wayland xdotool wmctrl imagemagick libgdiplus breeze xorg-xwininfo gdb >/tmp/pac.log 2>&1 || { tail -20 /tmp/pac.log; exit 1; }
             pacman -Q kwin sway mono libinput; cd /deskflip && ./linux/build.sh && ([ -n "$QUICK" ] || ./linux/wayland-test.sh) || exit 1; echo "--- windows between two KDE PCs"; ./linux/plasma-test.sh || exit 1
             echo "--- installing as a new user"; pacman -S --noconfirm --needed sudo >/dev/null 2>&1; pacman -R --noconfirm mono wl-clipboard >/dev/null 2>&1; useradd -m friend; echo "friend ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/friend; mkdir -p /etc/udev/rules.d /etc/modules-load.d
