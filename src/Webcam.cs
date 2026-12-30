@@ -22,16 +22,16 @@ namespace DeskFlip
         interface IReader { void a0(); void a1(); [PreserveSig] int GetNativeMediaType(int s, int i, out MF.IType t); [PreserveSig] int GetCurrentMediaType(int s, out MF.IType t); [PreserveSig] int SetCurrentMediaType(int s, IntPtr r, MF.IType t); void a5(); [PreserveSig] int ReadSample(int s, int f, out int actual, out int flags, out long at, out MF.ISample x); }
         [DllImport("mfplat.dll")] static extern int MFCreateAttributes(out IAttr a, int n); [DllImport("mf.dll")] static extern int MFEnumDeviceSources(IAttr a, out IntPtr list, out int n); [DllImport("mfreadwrite.dll")] static extern int MFCreateSourceReaderFromMediaSource(IntPtr s, IAttr a, out IReader r);
         static Guid kind = new Guid("C60AC5FE-252A-478F-A0EF-BC8FA5F7CAD3"), camera = new Guid("8AC3587A-4AE7-42D8-99E0-0A6013EEF90F"), called = new Guid("60D0E559-52F8-4FA2-BBCE-ACDB34A8EC01"), better = new Guid("0F81DA2C-B537-4672-A8B2-A681B17307A3"), source = new Guid("279A808D-AEC7-40C8-9C6B-A6B492C78A66"), rgb = new Guid("00000016-0000-0010-8000-00AA00389B71"), stride = new Guid("644B4E48-1E02-4516-B0EB-C01CA9D49AC6");
-        const int Video = unchecked((int)0xFFFFFFFC); IActivate act; IntPtr src; IReader reader; public string Name = ""; public int W, H;
+        const int Video = unchecked((int)0xFFFFFFFC); IActivate act; IntPtr src; IReader reader; public string Name = ""; public int W, H; public static string Seen = "";
 
         // skip: a name to pass over, which is DeskFlip's own camera. only: the one name wanted, for the tests.
         public Lens(string skip, string only)
         {
-            MF.Start(); IAttr a; MF.Ok(MFCreateAttributes(out a, 2), "cameras"); a.SetGUID(ref kind, ref camera); IntPtr list; int n; MF.Ok(MFEnumDeviceSources(a, out list, out n), "cameras");
+            MF.Start(); IAttr a; MF.Ok(MFCreateAttributes(out a, 2), "cameras"); a.SetGUID(ref kind, ref camera); IntPtr list; int n; MF.Ok(MFEnumDeviceSources(a, out list, out n), "cameras"); if (n == 0) Seen = "";
             for (int i = 0; i < n; i++)
             {
-                IntPtr p = Marshal.ReadIntPtr(list, i * IntPtr.Size); IActivate x = (IActivate)Marshal.GetObjectForIUnknown(p); Marshal.Release(p); IntPtr s; int len; string name = ""; if (((IAttr)x).GetAllocatedString(ref called, out s, out len) >= 0) { name = Marshal.PtrToStringUni(s); Marshal.FreeCoTaskMem(s); }
-                if (act == null && name != skip && (only == null || name == only)) { act = x; Name = name; } else Marshal.ReleaseComObject(x);
+                IntPtr p = Marshal.ReadIntPtr(list, i * IntPtr.Size); IActivate x = (IActivate)Marshal.GetObjectForIUnknown(p); Marshal.Release(p); IntPtr s; int len; string name = ""; if (((IAttr)x).GetAllocatedString(ref called, out s, out len) >= 0) { name = Marshal.PtrToStringUni(s); Marshal.FreeCoTaskMem(s); } Seen = i == 0 ? name : Seen + ", " + name;
+                if (act == null && (skip == null || !name.StartsWith(skip)) && (only == null || name.StartsWith(only))) { act = x; Name = name; } else Marshal.ReleaseComObject(x);
             }
             Marshal.FreeCoTaskMem(list); if (act == null) throw new IOException("no camera");
             try

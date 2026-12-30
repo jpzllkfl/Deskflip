@@ -31,7 +31,7 @@ jobs:
         run: |
           $d = "$env:ProgramFiles\DeskFlipTest"; New-Item $d -ItemType Directory | Out-Null; Copy-Item out\DeskFlipCam.dll $d
           & out\DeviceTest.exe camera "$d\DeskFlipCam.dll"; $r = $LASTEXITCODE
-          if ($r) { Get-WinEvent -LogName Application -MaxEvents 20 | Format-Table TimeCreated, ProviderName, Message -Wrap | Out-String -Width 200 }
+          if ($r) { Get-Service FrameServer*; Get-PnpDevice -Class Camera, SoftwareDevice | Format-Table Status, FriendlyName, InstanceId -Wrap | Out-String -Width 200 }
           exit $r
       - name: Controller
         if: always()
@@ -41,5 +41,5 @@ jobs:
           if ((Get-AuthenticodeSignature bus.exe).Status -ne 'Valid') { throw 'The driver is not signed as it should be' }
           Start-Process ./bus.exe '/exenoui /qn /norestart' -Wait; Start-Sleep 3
           & out\DeviceTest.exe pad; $r = $LASTEXITCODE
-          if ($r) { pnputil /enum-devices /connected | Select-String -Context 3,6 'VID_045E|Xbox|Nefarius'; Get-ChildItem C:\Windows\INF\xusb*.inf -ErrorAction SilentlyContinue | % Name }
+          if ($r) { Get-ChildItem C:\Windows\INF\xusb*.inf, C:\Windows\System32\DriverStore\FileRepository\xusb* | % FullName; Get-WindowsCapability -Online | ? Name -like '*xbox*' | % Name; Get-WindowsFeature | ? Name -match 'desktop|wireless' | % Name }
           exit $r

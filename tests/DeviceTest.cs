@@ -32,7 +32,7 @@ namespace DeskFlip
             {
                 Is(!s.Watched, "nobody is watching yet"); uint[] px = new uint[Stage.W * Stage.H]; for (int y = 0; y < Stage.H; y++) for (int x = 0; x < Stage.W; x++) px[y * Stage.W + x] = y < Stage.H / 2 ? (x < Stage.W / 2 ? 0xC82828u : 0x28C828u) : (x < Stage.W / 2 ? 0x2828C8u : 0xDCDCDCu);
                 bool go = true; Thread t = new Thread(delegate() { fixed (uint* q = px) while (go) { s.Show(q, Stage.W); Thread.Sleep(33); } }); t.IsBackground = true; t.Start();
-                Lens l = null; for (int k = 0; l == null; k++) try { l = new Lens(null, Stage.Name); } catch (IOException e) { if (k > 10) throw; Console.WriteLine("     " + e.Message); Thread.Sleep(1000); } catch (Exception e) { if (k > 10) throw; Console.WriteLine("     " + e.Message); Thread.Sleep(1000); }
+                Lens l = null; for (int k = 0; l == null; k++) try { l = new Lens(null, Stage.Name); } catch (IOException e) { if (k > 10) throw; Console.WriteLine("     " + e.Message + ", seen: " + Lens.Seen); Thread.Sleep(1000); } catch (Exception e) { if (k > 10) throw; Console.WriteLine("     " + e.Message); Thread.Sleep(1000); }
                 Console.WriteLine("     " + l.Name + " " + l.W + "x" + l.H); uint[] got = new uint[l.W * l.H]; int n = 0; Stopwatch w = Stopwatch.StartNew(); fixed (uint* q = got) while (w.ElapsedMilliseconds < 4000) if (l.Next(q)) n++;
                 double fps = n / w.Elapsed.TotalSeconds; Is(fps > 24 && fps < 33, "it runs at " + fps.ToString("0.0") + " pictures a second"); Is(s.Watched, "being watched is noticed");
                 Is(Near(got[l.W * (l.H / 4) + l.W / 4], 0xC82828) && Near(got[l.W * (l.H / 4) + l.W * 3 / 4], 0x28C828) && Near(got[l.W * (l.H * 3 / 4) + l.W / 4], 0x2828C8) && Near(got[l.W * (l.H * 3 / 4) + l.W * 3 / 4], 0xDCDCDC), "the picture is right, and the right way up: " + (got[l.W * (l.H / 4) + l.W / 4] & 0xFFFFFF).ToString("X6"));
@@ -48,6 +48,7 @@ namespace DeskFlip
             {
                 bool set = false; STATE s = new STATE(); int slot = -1; for (int k = 0; k < 40 && slot < 0; k++) { set = b.Set(0, Pads.Bytes(0x1003, 255, 128, 12345, -12345, 77, -32768)); Thread.Sleep(250); for (int i = 0; i < 4; i++) if (XInputGetState(i, out s) == 0) { slot = i; break; } }
                 if (slot >= 0) { Thread.Sleep(300); b.Set(0, Pads.Bytes(0x1003, 255, 128, 12345, -12345, 77, -32768)); Thread.Sleep(200); XInputGetState(slot, out s); }
+                if (slot < 0) { ProcessStartInfo q = new ProcessStartInfo("pnputil.exe", "/enum-devices /ids /drivers"); q.UseShellExecute = false; q.RedirectStandardOutput = true; using (Process x = Process.Start(q)) { string all = x.StandardOutput.ReadToEnd(); foreach (string one in all.Replace("\r", "").Split(new string[] { "\n\n" }, StringSplitOptions.None)) if (one.Contains("VID_045E") || one.Contains("XUSB")) Console.WriteLine(one); } }
                 Is(set, "it takes a controller's state"); Is(slot >= 0 && s.B == 0x1003 && s.LT == 255 && s.RT == 128 && s.LX == 12345 && s.LY == -12345 && s.RX == 77 && s.RY == -32768, "and games see exactly that");
                 b.Out(0); Thread.Sleep(1500); if (slot >= 0) Is(XInputGetState(slot, out s) != 0, "and it can be unplugged");
             }
