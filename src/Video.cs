@@ -39,7 +39,7 @@ namespace DeskFlip
         public interface ITransform
         {
             void a0(); void a1(); void a2(); void a3(); [PreserveSig] int GetOutputStreamInfo(int s, out OUTINFO i); [PreserveSig] int GetAttributes(out ISettings a); void a6(); void a7(); void a8(); void a9(); void b0(); [PreserveSig] int GetOutputAvailableType(int s, int i, out IType t); [PreserveSig] int SetInputType(int s, IType t, int f); [PreserveSig] int SetOutputType(int s, IType t, int f); void b4(); [PreserveSig] int GetOutputCurrentType(int s, out IType t);
-            void b6(); void b7(); void b8(); void b9(); [PreserveSig] int ProcessMessage(int m, IntPtr p); [PreserveSig] int ProcessInput(int s, ISample x, int f); [PreserveSig] int ProcessOutput(int f, int n, [In, Out] OUTDATA[] d, out int st);
+            void b6(); void b7(); void b8(); void b9(); [PreserveSig] int ProcessMessage(int m, IntPtr p); [PreserveSig] int ProcessInput(int s, ISample x, int f); [PreserveSig] int ProcessOutput(int f, int n, ref OUTDATA d, out int st);
         }
         [ComImport, Guid("901DB4C7-31CE-41A2-85DC-8FA0BF41B8DA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         public interface ICodec { void a0(); void a1(); void a2(); void a3(); void a4(); void a5(); [PreserveSig] int SetValue(ref Guid k, [In, MarshalAs(UnmanagedType.Struct)] ref object v); }
@@ -60,13 +60,13 @@ namespace DeskFlip
         // One result, or null when it wants more first.
         public static byte[] Take(ITransform t, ref byte[] reuse, out int len, out bool changed)
         {
-            len = 0; changed = false; OUTINFO i; Ok(t.GetOutputStreamInfo(0, out i), "size"); bool own = (i.flags & 0x300) != 0; ISample s = own ? null : Empty(Math.Max(i.size, 1 << 16)); OUTDATA[] d = new OUTDATA[1]; if (s != null) d[0].sample = Marshal.GetIUnknownForObject(s); int st, hr = t.ProcessOutput(0, 1, d, out st);
+            len = 0; changed = false; OUTINFO i; Ok(t.GetOutputStreamInfo(0, out i), "size"); bool own = (i.flags & 0x300) != 0; ISample s = own ? null : Empty(Math.Max(i.size, 1 << 16)); OUTDATA d = new OUTDATA(); if (s != null) d.sample = Marshal.GetIUnknownForObject(s); int st, hr = t.ProcessOutput(0, 1, ref d, out st);
             try
             {
-                if (d[0].events != IntPtr.Zero) Marshal.Release(d[0].events); if (hr == More) return null; if (hr == Changed) { changed = true; return null; } Ok(hr, "output"); if (s == null) s = (ISample)Marshal.GetObjectForIUnknown(d[0].sample);
+                if (d.events != IntPtr.Zero) Marshal.Release(d.events); if (hr == More) return null; if (hr == Changed) { changed = true; return null; } Ok(hr, "output"); if (s == null) s = (ISample)Marshal.GetObjectForIUnknown(d.sample);
                 IBuffer b; Ok(s.ConvertToContiguousBuffer(out b), "result"); IntPtr p; int m, c; Ok(b.Lock(out p, out m, out c), "result"); if (reuse == null || reuse.Length < c) reuse = new byte[c]; Marshal.Copy(p, reuse, 0, c); b.Unlock(); Marshal.ReleaseComObject(b); len = c; return reuse;
             }
-            finally { if (d[0].sample != IntPtr.Zero) Marshal.Release(d[0].sample); if (s != null) Marshal.ReleaseComObject(s); }
+            finally { if (d.sample != IntPtr.Zero) Marshal.Release(d.sample); if (s != null) Marshal.ReleaseComObject(s); }
         }
     }
 
