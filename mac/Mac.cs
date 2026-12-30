@@ -201,7 +201,7 @@ namespace DeskFlip
             {
                 bool down = type == 1 || type == 3 || type == 25; if (!have) { held = Math.Max(0, held + (down ? 1 : -1)); return false; } int b = (int)CGEventGetIntegerValueField(e, 3); uint f = type <= 2 ? 2u : type <= 4 ? 8u : b == 2 ? 32u : 128u; to.Button(down ? f : f * 2, b == 4 ? 2u : b == 3 ? 1u : 0); return true;
             }
-            if (type == 22) { if (!have) return false; int y = (int)CGEventGetIntegerValueField(e, 96), x = (int)CGEventGetIntegerValueField(e, 97); if (y != 0) to.Wheel(y * 12, false); if (x != 0) to.Wheel(-x * 12, true); return true; }
+            if (type == 22) { if (!have) return false; int y = (int)CGEventGetIntegerValueField(e, 96), x = (int)CGEventGetIntegerValueField(e, 97); if (y != 0) to.Wheel(y * 4, false); if (x != 0) to.Wheel(-x * 4, true); return true; }
             int k = (int)CGEventGetIntegerValueField(e, 9), s; if (!scans.TryGetValue(k, out s)) return have; bool ext = s > 255; s &= 255; ulong m = CGEventGetFlags(e);
             if (type == 12)
             {
@@ -241,7 +241,7 @@ namespace DeskFlip
             if (q.Trouble == "")
             {
                 Ears ears = new Ears(); Tap w = new Tap(); t("this keyboard can be watched", w.Start(ears)); w.Grab(true); Thread.Sleep(300); q.Key(0, 0x23, false, false); q.Key(0, 0x23, false, true); q.Key(0, 0x4B, true, false); q.Key(0, 0x4B, true, true); q.Button(2, 0); q.Button(4, 0); q.Wheel(120, false); q.Key(0, 0x1D, false, false); q.Key(0, 0x2E, false, false); q.Key(0, 0x2E, false, true); q.Key(0, 0x1D, false, true); Thread.Sleep(600); Console.WriteLine("     heard " + ears);
-                t("keys go to the other PC", ears.Has("k 72 35 down") && ears.Has("k 72 35 up")); t("arrows too", ears.Has("k 37 75e down")); t("clicks and scrolling", ears.Has("b 2") && ears.Has("b 4") && ears.ToString().Contains("w ")); t("Command arrives as Ctrl", ears.Has("k 162 29 down") && ears.Has("k 67 46 down") && ears.Has("k 162 29 up"));
+                t("keys go to the other PC", ears.Has("k 72 35 down") && ears.Has("k 72 35 up")); t("arrows too", ears.Has("k 37 75e down")); t("clicks and scrolling", ears.Has("b 2") && ears.Has("b 4") && ears.Has("w 120")); t("Command arrives as Ctrl", ears.Has("k 162 29 down") && ears.Has("k 67 46 down") && ears.Has("k 162 29 up"));
                 w.Grab(false); lock (ears.L) ears.L.Clear(); q.Key(0, 0x23, false, false); q.Key(0, 0x23, false, true); q.Key(0, 0x5B, true, false); q.Key(0, 0x38, false, false); q.Key(0, 0x03, false, false); q.Key(0, 0x03, false, true); q.Key(0, 0x38, false, true); q.Key(0, 0x5B, true, true); Thread.Sleep(600); Console.WriteLine("     heard " + ears); t("nothing once it's back here, but the shortcut", ears.L.Count == 1 && ears.Has("hot 2"));
             }
             return bad;
