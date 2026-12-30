@@ -19,6 +19,7 @@ C
 chmod 755 $T/*.sh; su tester -c "bash $T/pc.sh a 1920 1080 1.5" >$T/a-kwin.log 2>&1 & su tester -c "bash $T/pc.sh b 1600 900 1" >$T/b-kwin.log 2>&1 &
 for n in a b; do for i in $(seq 60); do [ -s $T/$n.env ] && break; sleep .5; done; echo "$n: $(tr '\n' ' ' < $T/$n.env | cut -c1-300)"; done; [ -s $T/a.env ] && [ -s $T/b.env ] || { tail -20 $T/*-kwin.log; echo "FAIL KWin didn't start"; exit 1; }
 on() { local n=$1; shift; su tester -c ". $T/$n.env; cd $T; $*"; }; df() { local n=$1; shift; on $n "timeout 15 mono $exe $*"; }
+on a 'O=$(kscreen-doctor -j | grep -oE "Virtual-[0-9]+" | head -1); timeout 10 kscreen-doctor output.$O.scale.1.5; sleep 2; kscreen-doctor -j' | grep -E '"scale"|"width"' | sort | uniq -c
 setup() { on $1 "(printf '$2\n$code\nn\n'; sleep 25) | mono $exe setup" >$T/$1-setup.txt 2>&1 & for i in $(seq 60); do [ -s $T/$1-home/conf/deskflip.ini ] && break; sleep .5; done; sleep 1; pkill -f "deskflip.exe setup"; [ -s $T/$1-home/conf/deskflip.ini ] || { echo "setup $1:"; tail -n 12 $T/$1-setup.txt; }; }
 setup a Alpha; setup b Beta; sed -i 's/^port.*/port = 47911/; s/^peers.*/peers = 127.0.0.1:47912/' $T/a-home/conf/deskflip.ini; sed -i 's/^port.*/port = 47912/' $T/b-home/conf/deskflip.ini
 on a "/tmp/nudge bridge 1280 720" >$T/bridge.txt 2>&1 &
@@ -33,5 +34,5 @@ nudge $((X+200)) $((Y+HEIGHT/2)) click key 57 key 35 key 23; sleep 1; nudge $((X
 nudge $((X+30)) $((Y+18)) click; sleep 2; shot menu; n=$(on b "timeout 10 xwininfo -root -tree" 2>/dev/null | grep -c deskflip); echo "     $n DeskFlip windows on Beta"; ok "its menu opens beside it" "[ $n -ge 2 ]"; nudge $((X+30)) $((Y+18)) key 1; sleep 1
 xb windowsize $w 1000 640; sleep 3; at; shot big; ok "it takes the new size: $WIDTH x $HEIGHT" "[ $((WIDTH/4*4)) = 1000 -a $((HEIGHT/4*4)) = 640 -o \"$WIDTH $HEIGHT\" = \"999 639\" ]"; grep -i "size\|picture" $T/a-home/conf/deskflip.log | tail -3
 on b "timeout 10 wmctrl -i -c $w"; sleep 2; ok "closing it puts it away" "[ -z '$(find '(Alpha)')' ]"; ok "and it's still open on Alpha" "pgrep featherpad >/dev/null"
-[ $bad = 0 ] && echo "Windows between KDE PCs work" || { for n in a b; do echo "== $n"; tail -25 $T/$n-home/conf/deskflip.log; tail -n 12 $T/$n-kwin.log; tail -n 12 $T/$n.txt; done; tail -5 $T/pad.txt $T/bridge.txt; }
+[ $bad = 0 ] && echo "Windows between KDE PCs work" || { for n in a b; do echo "== $n"; tail -25 $T/$n-home/conf/deskflip.log; tail -n 12 $T/$n-kwin.log; tail -n 12 $T/$n.txt; done; tail -n 5 $T/pad.txt; tail -n 5 $T/bridge.txt; }
 pkill -u tester; kill $loose; exit $bad
