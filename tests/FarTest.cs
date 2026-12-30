@@ -17,6 +17,7 @@ namespace DeskFlip
 {
     static unsafe class FarTest
     {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
         const int W = 1600, H = 1000, Q = 16;
         static uint Now { get { return (uint)(Stopwatch.GetTimestamp() * 1000.0 / Stopwatch.Frequency); } }
 
@@ -91,19 +92,19 @@ namespace DeskFlip
         static uint Read(Portal p) { uint n = 0; for (int i = 0; i < 32; i++) if ((p.At(i * Q + Q / 2, Q / 2) >> 8 & 255) > 127) n |= 1u << i; return n; }
         static int Run(Action<Action> on, string flag, Process c, bool strict)
         {
-            for (int i = 0; i < 100 && c.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(100); c.Refresh(); } IntPtr h = c.MainWindowHandle; Native.SetWindowPos(h, IntPtr.Zero, 0, 0, W, H, 0x40); bool video = Projector.Works(); Console.WriteLine("     video " + (video ? "works here" : "isn't available: " + Projector.Why)); Screen_(); if (video) { Steps(3840, 2160, 2560, 1440); Steps(3840, 2160, 1920, 1080); Steps(5120, 1440, 1920, 540); Steps(7680, 2160, 3840, 1080); }
+            for (int i = 0; i < 100 && c.MainWindowHandle == IntPtr.Zero; i++) { Thread.Sleep(100); c.Refresh(); } IntPtr h = c.MainWindowHandle; Native.SetWindowPos(h, IntPtr.Zero, 0, 0, W, H, 0x40); Native.SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x43); bool video = Projector.Works(); Console.WriteLine("     video " + (video ? "works here" : "isn't available: " + Projector.Why)); Screen_(); if (video) { Steps(3840, 2160, 2560, 1440); Steps(3840, 2160, 1920, 1080); Steps(5120, 1440, 1920, 540); Steps(7680, 2160, 3840, 1080); }
             Config.Dir = Path.Combine(Path.GetTempPath(), "DeskFlipFar"); Directory.CreateDirectory(Config.Dir); int bad = 0, port = 47900;
-            foreach (int[] net in new int[][] { new int[] { 4, 40, 60, 90 }, new int[] { 30, 50, 80, 120 }, new int[] { 60, 20, 100, 150 }, new int[] { 90, 6, 170, 260 } })
+            foreach (int[] net in new int[][] { new int[] { 4, 40, 60, 90, 1 }, new int[] { 30, 50, 80, 120, 1 }, new int[] { 60, 20, 100, 150, 1 }, new int[] { 90, 6, 170, 260, 1 }, new int[] { 4, 40, 130, 180, 0 } })
             {
                 up = new Road(net[1] * 1e6, net[0] / 2); down = new Road(net[1] * 1e6, net[0] / 2); Config x = Pc("Far", port), y = Pc("Here", port + 1); Proxy(port + 2, port); Proxy(port + 3, port + 1); Know(x, y); Know(y, x); y.Peers.Add("127.0.0.1:" + (port + 2));
                 Engine ex = new Engine(x, Program.MakeMonitors()), ey = new Engine(y, Program.MakeMonitors()); ex.Windows = new WindowShare(ex); ey.Portals = new PortalHost(ey, on); ex.Set(PcState.Video, video); ey.Set(PcState.Video, video); ex.Set(PcState.Parts, true); ey.Set(PcState.Parts, true);
                 ex.Start(); ey.Start(); Peer p = null; for (int i = 0; i < 300 && p == null; i++) { Thread.Sleep(50); p = ex.Net.Find("Here"); } if (p == null) { Console.WriteLine("FAIL they didn't meet"); return 1; } p.Port = port + 3; p.Distant = true; Thread.Sleep(700);
-                uint t0 = Now; ex.Windows.Lend(h, "Here", new Put(), false, 0, 0); Portal w = null; for (int i = 0; i < 400 && w == null; i++) { Thread.Sleep(10); w = ey.Portals.Get(PortalHost.Key("Far", h.ToInt64())); } if (w == null) { Console.WriteLine("FAIL no window"); return 1; }
+                IntPtr what = net[4] == 1 ? new IntPtr(-1) : h; uint t0 = Now; ex.Windows.Lend(what, "Here", new Put(), false, 0, 0); Portal w = null; for (int i = 0; i < 400 && w == null; i++) { Thread.Sleep(10); w = ey.Portals.Get(PortalHost.Key("Far", what.ToInt64())); } if (w == null) { Console.WriteLine("FAIL no window"); return 1; } Portal seen_ = w; on(delegate { SetWindowDisplayAffinity(seen_.Hwnd, 0x11); });      // the same desktop shows both ends here, and this one mustn't be in the picture
                 while ((w.At(W - 40, 20) & 0xFFFFFF) != 0x4682B4 && Now - t0 < 15000) Thread.Sleep(5); uint opened = Now - t0; if (opened > 14000) Console.WriteLine("     never sharp: " + (w.At(W - 40, 20) & 0xFFFFFF).ToString("X6")); Thread.Sleep(3500);
                 carried = 0; List<int> start = new List<int>(), lag = new List<int>(); int frames = 0; uint seen = Read(w), began = Now; File.WriteAllText(flag, ""); uint firstAt = 0;
                 while (Now - began < 9000) { uint r = Read(w), n = Now; if (r != seen && n - r < 20000) { seen = r; if (r >= began) { if (firstAt == 0) firstAt = n - began; frames++; } } if (firstAt != 0) (n - began < 1500 ? start : lag).Add((int)(n - seen)); Thread.Sleep(4); }
                 File.Delete(flag); double used = carried * 8 / 9e6; Thread.Sleep(6000); string drew = "?"; try { drew = (int.Parse(File.ReadAllText(flag + ".n")) / 9).ToString(); } catch { } start.Sort(); lag.Sort(); int m0 = start.Count == 0 ? 9999 : start[start.Count / 2], m = lag.Count == 0 ? 9999 : lag[lag.Count / 2], m95 = lag.Count == 0 ? 9999 : lag[lag.Count * 95 / 100];
-                bool ok = m <= net[2] && m95 <= net[3]; if (!ok) bad++; Console.WriteLine((ok ? "ok   " : strict ? "FAIL " : "slow ") + net[0] + " ms away at " + net[1] + " Mbit/s: opens in " + opened + " ms; dragging starts showing after " + firstAt + " ms, is " + m0 + " ms behind at first, then " + m + " (worst " + m95 + "), " + (frames / 9.0).ToString("0") + " of " + drew + " pictures a second, using " + used.ToString("0.0") + " Mbit/s");
+                bool ok = m <= net[2] && m95 <= net[3]; if (!ok) bad++; Console.WriteLine((ok ? "ok   " : strict ? "FAIL " : "slow ") + (net[4] == 1 ? "screen, " : "window, ") + net[0] + " ms away at " + net[1] + " Mbit/s: opens in " + opened + " ms; dragging starts showing after " + firstAt + " ms, is " + m0 + " ms behind at first, then " + m + " (worst " + m95 + "), " + (frames / 9.0).ToString("0") + " of " + drew + " pictures a second, using " + used.ToString("0.0") + " Mbit/s");
                 ex.Windows.Stop(); ex.Net.Stop(); ey.Net.Stop(); Thread.Sleep(800); port += 10;
             }
             Console.WriteLine(bad == 0 ? "Distance works" : strict ? "FAIL" : "slow"); return strict ? bad : 0;

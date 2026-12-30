@@ -25,6 +25,7 @@ namespace DeskFlip
         void Used(string pc, long win)
         {
             lock (gate) { if (now != null && now.Pc == pc && now.Win == win) now.At = Environment.TickCount; else { before = Fresh(now) ? now : null; now = new Place(); now.Pc = pc; now.Win = win; now.At = Environment.TickCount; } via = IntPtr.Zero; }
+            Wake();
         }
         // A click here that wasn't on a link. Other PCs' windows are left to those PCs.
         public void Pressed(IntPtr root)
@@ -45,6 +46,27 @@ namespace DeskFlip
             }
         }
 
+        // Most programs don't keep an account of what's on their page until somebody asks, and the first answer can take a second. So while a
+        // link may be next, ask about whatever the pointer is over, before the click.
+        int awake; static readonly Dictionary<IntPtr, int> asked = new Dictionary<IntPtr, int>();
+        void Wake()
+        {
+            if (Interlocked.Exchange(ref awake, 1) == 1) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    while (true)
+                    {
+                        lock (gate) if (!Fresh(now)) return; Native.POINT n; Native.GetCursorPos(out n); IntPtr root = Native.GetAncestor(Native.WindowFromPoint(n), 2); int at; bool known; lock (asked) known = asked.TryGetValue(root, out at) && unchecked(Environment.TickCount - at) < 600000;
+                        if (root != IntPtr.Zero && !known && Target(root) != null) { Point_ p; p.X = n.X; p.Y = n.Y; Look(root, p, 300); }
+                        Thread.Sleep(120);
+                    }
+                }
+                catch (Exception e) { Log.Write("Link: " + e.Message); } finally { awake = 0; }
+            });
+        }
+
         // ---- a click, before Windows gets it. True if it was used up on a link.
 
         bool ate;
@@ -57,7 +79,7 @@ namespace DeskFlip
         bool Take(IntPtr root, Point_ at)
         {
             Place t = Target(root); if (t == null) return false; Peer p = null; bool here = Theme.Same(t.Pc, eng.Cfg.Name); if (!here && (p = eng.Net.Find(t.Pc)) == null) return false;
-            string u = Look(root, at, 700); if (u == null) return false; lock (gate) t.At = Environment.TickCount; Log.Write("A link goes to the browser on " + t.Pc);
+            bool met; lock (asked) met = asked.ContainsKey(root); string u = Look(root, at, met ? 700 : 1500); if (u == null) return false; lock (gate) t.At = Environment.TickCount; Log.Write("A link goes to the browser on " + t.Pc);
             if (here) ThreadPool.QueueUserWorkItem(delegate { if (!Show(t.Win, u)) eng.OpenHere(u); }); else { Packet k = new Packet(Msg.Link); k.W.Write(u); k.W.Write(t.Win); p.Send(k); } return true;
         }
 
@@ -104,7 +126,7 @@ namespace DeskFlip
         public static bool Leaves(string link, string page) { return page == "" || Site(link) != Site(page); }
         public static string Look(IntPtr root, Point_ at, int wait)
         {
-            string found = null; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount;
+            string found = null; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount; lock (asked) { if (asked.Count > 200) asked.Clear(); asked[root] = start; }
             ThreadPool.QueueUserWorkItem(delegate
             {
                 try

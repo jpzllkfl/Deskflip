@@ -764,7 +764,7 @@ namespace DeskFlip
             uint* cur = (uint*)bits + (long)oy * fw + ox, old = (uint*)prev + (long)oy * fw + ox;
 
             int gw = (w + TW - 1) / TW, gh = (h + TH - 1) / TH;
-            if (soft == null || soft.Length != gw * gh) { soft = new bool[gw * gh]; needAll = true; }
+            if (soft == null || soft.Length != gw * gh) { soft = new bool[gw * gh]; since = new int[gw * gh]; needAll = true; }
 
             // What's different
             List<Rectangle> parts = new List<Rectangle>();
@@ -783,19 +783,19 @@ namespace DeskFlip
                 }
                 else if (box.Height > 500) noScroll = Environment.TickCount;      // on a big screen even looking costs time
             }
-            if (changed && (peer.State & PcState.Parts) != 0 && (peer.State & PcState.Video) != 0 && !noFilm) { if (Reel(old, cur, gw, gh, parts)) { lastChange = Environment.TickCount; needAll = false; return true; } }
+            bool reeled = false; if (changed && (peer.State & PcState.Parts) != 0 && (peer.State & PcState.Video) != 0 && !noFilm) { if (Reel(old, cur, gw, gh, parts)) { reeled = true; needAll = false; parts.Clear(); } }
             else if (reels != null && unchecked(Environment.TickCount - filmed) > 20000) { reels.End(); reels = null; }
-            Packet reel = changed && !needAll && (peer.State & PcState.Parts) == 0 ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); lastChange = Environment.TickCount; Ship(reel); if (parts.Count == 0) return true; }
+            Packet reel = changed && !needAll && (peer.State & PcState.Parts) == 0 ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); Ship(reel); if (parts.Count == 0) return true; }
             else if (filmer != null && unchecked(Environment.TickCount - filmed) > 500) { filmer.End(); filmer = null; }
-            bool sharpen = false; if (++dbg % 100 == 0) Log.Write("DBG changed " + changed + " parts " + parts.Count + " soft " + Array.FindAll(soft, delegate(bool z) { return z; }).Length + " speed " + (int)road.Speed + " trip " + (int)(road.Trip * 1000) + " since " + (Environment.TickCount - lastChange));
-            if (changed) lastChange = Environment.TickCount;
-            else if (unchecked(Environment.TickCount - lastChange) > 250) { sharpen = true; if (!Changes(cur, old, gw, gh, true, parts)) return false; }
-            else return false;
+            // Made sharp again a quarter of a second after it last changed, even while something else goes on moving: a clock, a film, a caret.
+            int hard = parts.Count, tick = Environment.TickCount; if (Array.IndexOf(soft, true) >= 0) Changes(cur, old, gw, gh, true, parts); if (parts.Count == 0) return reeled;
 
             // Lossless whenever the link can take it. On a slow one, busy areas go out as a quick photo first and are sharpened once things settle.
-            double rate = road.Speed; bool slow = rate < 15e6; double budget = Math.Max(48000, rate * .07); long size = 0; Packet pk = null; bool any = false;
-            foreach (Rectangle r in parts)
+            double rate = road.Speed; bool slow = rate < 15e6; double budget = reeled ? Math.Max(12000, rate * .012) : Math.Max(48000, rate * .07); long size = 0; Packet pk = null; bool any = reeled;
+            for (int pi = 0; pi < parts.Count; pi++)
             {
+                Rectangle r = parts[pi]; bool sharpen = pi >= hard;
+                for (; sharpen && r.Width * (long)r.Height > 40000 && r.Height > TH; ) { Rectangle rest = r; int keep = Math.Max(TH, r.Height / 2 / TH * TH); r.Height = keep; rest.Y += keep; rest.Height -= keep; parts.Insert(pi + 1, rest); }
                 int need = Pixels.Bound(r.Width, r.Height); if (buf.Length < need) buf = new byte[need];
                 Pixels.CopyTile(cur, old, fw, r.X, r.Y, r.Width, r.Height);
                 // Encode the copy, so a repaint half way through can't leave the two PCs disagreeing.
@@ -806,7 +806,7 @@ namespace DeskFlip
                     if (z.Length < n) { data = z.GetBuffer(); n = (int)z.Length; kind = 2; }
                     if (!sharpen && size + n > budget && n > 3000) { byte[] q = Photo(old, r); if (q != null && q.Length < n * .8) { data = q; n = q.Length; kind = 4; } }
                 }
-                for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) soft[y * gw + x] = kind == 4;
+                for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) { int i = y * gw + x; soft[i] = kind == 4; if (!sharpen) since[i] = tick; }
                 if (pk == null) pk = Tiles();
                 pk.W.Write(kind); Box(pk, r); pk.W.Write(n); pk.W.Write(data, 0, n); size += n; packed += n; any = true;
                 if (packed > (slow ? 60000 : 1000000)) { pk.W.Write((byte)0); Ship(pk); pk = null; if (stop) return true; }
@@ -821,7 +821,7 @@ namespace DeskFlip
         // The film covers the whole window or screen, where standing still costs next to nothing, but only the parts that changed are drawn from
         // it. The rest stays as sharp as it was, and what did change is made sharp again as soon as it stops.
 
-        int dbg; int noScroll; Filmer reels; byte[] marks;
+        int noScroll; Filmer reels; byte[] marks;
         bool Reel(uint* old, uint* cur, int gw, int gh, List<Rectangle> parts)
         {
             long area = 0; foreach (Rectangle r in parts) area += (long)r.Width * r.Height; double speed = road.Speed;
@@ -831,7 +831,7 @@ namespace DeskFlip
             if (reels != null && (reels.Box.Width != w || reels.Box.Height != h || age > 3000 && (want < reels.Bits * .55 || want > reels.Bits * 2.5))) { reels.End(); reels = null; }
             if (reels == null) try { reels = new Filmer(new Rectangle(0, 0, w, h), want); marks = new byte[(gw * gh + 7) / 8]; Log.Write("Video for " + w + "x" + h + ", " + want / 1000 + " kbps, " + (int)(road.Trip * 1000) + " ms away"); } catch (Exception e) { noFilm = true; Log.Write("Sending stills instead of video: " + e.Message); return false; }
             Parallel.ForEach(parts, delegate(Rectangle r) { Pixels.CopyTile(cur, old, fw, r.X, r.Y, r.Width, r.Height); });
-            foreach (Rectangle r in parts) for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) { int i = y * gw + x; soft[i] = true; marks[i >> 3] |= (byte)(1 << (i & 7)); }
+            filmed = Environment.TickCount; foreach (Rectangle r in parts) for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) { int i = y * gw + x; soft[i] = true; since[i] = filmed; marks[i >> 3] |= (byte)(1 << (i & 7)); }
             byte[] f; try { f = reels.Frame(old, fw); } catch (Exception e) { noFilm = true; reels.End(); reels = null; needAll = true; Log.Write("Video stopped: " + e.Message); return true; }
             filmed = Environment.TickCount; if (f == null) return true;      // it wants one more first; the marks wait for it
             Packet p = Tiles(); p.W.Write((byte)6); Box(p, new Rectangle(0, 0, w, h)); p.W.Write(marks.Length + f.Length); p.W.Write(marks); p.W.Write(f); p.W.Write((byte)0); Array.Clear(marks, 0, marks.Length); Ship(p); return true;
@@ -864,7 +864,7 @@ namespace DeskFlip
                 int y = ty * TH, th = Math.Min(TH, h - y), start = -1, first = parts.Count;
                 for (int tx = 0; tx <= gw; tx++)
                 {
-                    int x = tx * TW; bool diff = tx < gw && (softOnes ? soft[ty * gw + tx] : needAll || !Pixels.SameTile(cur, old, fw, x, y, Math.Min(TW, w - x), th));
+                    int x = tx * TW; bool diff = tx < gw && (softOnes ? soft[ty * gw + tx] && unchecked(Environment.TickCount - since[ty * gw + tx]) > 250 : needAll || !Pixels.SameTile(cur, old, fw, x, y, Math.Min(TW, w - x), th));
                     if (diff && start < 0) start = x; if (diff || start < 0) continue;
                     Rectangle r = new Rectangle(start, y, Math.Min(x, w) - start, th); start = -1; bool grown = false;
                     for (int i = Math.Max(0, first - 40); i < first && !grown; i++) { Rectangle o = parts[i]; if (o.Bottom == y && o.X == r.X && o.Width == r.Width && o.Height < 512) { o.Height += th; parts[i] = o; grown = true; } }
@@ -889,7 +889,7 @@ namespace DeskFlip
 
         // ---- pacing: never let more pile up on the road than the link clears in a blink
 
-        bool[] soft; int lastChange; Road road; readonly Queue<Road.Load> sent = new Queue<Road.Load>();
+        bool[] soft; int[] since; Road road; readonly Queue<Road.Load> sent = new Queue<Road.Load>();
         void Ship(Packet p) { Road.Load l = road.Leave(p.Bytes().Length); lock (sent) sent.Enqueue(l); eng.Net.SendBulk(peer, 0, p); }
         public void Ack() { Road.Load l; lock (sent) { if (sent.Count == 0) return; l = sent.Dequeue(); } road.Arrive(l); }
         void Pace() { road.Wait(delegate { return stop || peer.Closed; }); }

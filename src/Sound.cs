@@ -103,12 +103,13 @@ namespace DeskFlip
         }
         // The one asked for if it's plugged in, or else the one Windows uses.
         static string Chosen(IEnumerator_ e, bool mic, string want) { if (!string.IsNullOrEmpty(want)) { Item x = Devices(mic).Find(delegate(Item o) { return o.Name == want; }); if (x != null) return x.Id; } return Default(e, mic); }
+        public static void Speakers_(string id) { IPolicy p = (IPolicy)new Policy(); for (int i = 0; i < 3; i++) Ok(p.SetDefaultEndpoint(id, i), "choosing speakers"); }
         // VB-CABLE's installer often makes itself this PC's speakers. Programs would then play into the pretend microphone, and the others on
         // a call would hear themselves. Hands the sound back to real speakers. "" when nothing was wrong, null when there are none.
         public static string FreeSpeakers(string skip = "VB-Audio")
         {
             IEnumerator_ e = (IEnumerator_)new Enumerator(); string now = Default(e, false); List<Item> l = Devices(false); Item at = l.Find(delegate(Item o) { return o.Id == now; }); if (at == null || !at.Name.StartsWith(Cable, StringComparison.OrdinalIgnoreCase)) return "";
-            Item to = l.Find(delegate(Item o) { return !o.Name.StartsWith("CABLE", StringComparison.OrdinalIgnoreCase) && o.Name.IndexOf(skip, StringComparison.OrdinalIgnoreCase) < 0; }); if (to == null) return null; IPolicy p = (IPolicy)new Policy(); for (int i = 0; i < 3; i++) Ok(p.SetDefaultEndpoint(to.Id, i), "choosing speakers"); return to.Name;
+            Item to = l.Find(delegate(Item o) { return !o.Name.StartsWith("CABLE", StringComparison.OrdinalIgnoreCase) && o.Name.IndexOf(skip, StringComparison.OrdinalIgnoreCase) < 0; }); if (to == null) return null; Speakers_(to.Id); return to.Name;
         }
 
         void Record()

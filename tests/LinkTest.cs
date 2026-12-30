@@ -21,7 +21,7 @@ namespace DeskFlip
         static int served; static bool Came(IntPtr h, int n) { for (int i = 0; i < 40; i++) { if (Title(h).StartsWith("linked " + n)) return true; Thread.Sleep(150); } Console.WriteLine("     it shows " + Title(h) + ", served " + served); return false; }
         static Config Pc(string n, int port, int to) { Config c = new Config(); c.Name = n; c.Port = port; c.PairingCode = "TESTSTESTSTESTSTESTS"; c.IdentityKey = Identity.Create(2048); c.UseTailscale = false; c.Peers.Add("127.0.0.1:" + to); return c; }
         static void Know(Config a, Config b) { Friend f = new Friend(); f.Name = b.Name; a.Friends[Identity.Id(Identity.Public(b.IdentityKey))] = f; }
-        static bool Click(Links l, IntPtr h, int x, int y) { WindowShare.Raise(h, false); Injector.MoveTo(x, y); Links.Point_ p; p.X = x; p.Y = y; Stopwatch w = Stopwatch.StartNew(); bool a = l.Press(2, h, p, false); if (a) l.Press(4, h, p, false); Console.WriteLine("     " + (a ? "used up" : "left alone") + " in " + w.ElapsedMilliseconds + " ms"); return a; }
+        static bool Click(Links l, IntPtr h, int x, int y) { WindowShare.Raise(h, false); Injector.MoveTo(x, y); Thread.Sleep(400); Links.Point_ p; p.X = x; p.Y = y; Stopwatch w = Stopwatch.StartNew(); bool a = l.Press(2, h, p, false); if (a) l.Press(4, h, p, false); Console.WriteLine("     " + (a ? "used up" : "left alone") + " in " + w.ElapsedMilliseconds + " ms"); return a; }
 
         static int Main(string[] a)
         {
@@ -38,7 +38,7 @@ namespace DeskFlip
             work.Hands = new Hands(work); work.Links = new Links(work); own_.Links = new Links(own_); work.Start(); own_.Start(); for (int i = 0; i < 200 && (own_.Net.Find("Work") == null || work.Net.Find("Personal") == null || !work.Hands.Working); i++) Thread.Sleep(50); Is(own_.Net.Find("Work") != null && work.Hands.Working, "the two PCs meet"); Thread.Sleep(800);
             const int X = 380, Link_ = 180, Same_ = 350, Button_ = 540; Links l = own_.Links;
             Is(!Click(l, src, X, Link_), "without a browser clicked first, the link is left to the program"); 
-            work.Links.Pressed(one); Thread.Sleep(300); Is(Click(l, src, X, Link_), "after clicking a Chrome window on Work, the link is taken"); Is(Came(one, 1), "and opens in that window"); Is(!Title(two).StartsWith("linked"), "not the other one");
+            work.Links.Pressed(one); Thread.Sleep(300); Is(Click(l, src, X, Link_), "after clicking a Chrome window on Work, the link is taken"); Is(Came(one, 1), "and opens in that window"); Is(!Title(two).StartsWith("linked"), "not the other one"); served = 1;
             Is(Click(l, src, X, Link_) && Came(one, 2), "the next link goes there too");
             work.Links.Pressed(two); Thread.Sleep(300); Is(Click(l, src, X, Link_) && Came(two, 3), "clicking the other window sends the next one there");
             Is(!Click(l, src, X, Same_), "a link within the same site is left alone"); Is(!Click(l, src, X, Button_), "so is a button");
