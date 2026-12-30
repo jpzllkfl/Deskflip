@@ -10,7 +10,7 @@ Includes everything in 4.1.1 and 4.2.0 below.
 - **Clipboard history**, with `Ctrl+Alt+V`: what you've copied on any PC, searchable. It's kept in memory only, and password managers are skipped.
 - **Copy a picture of the screen** with `Ctrl+Alt+S`, and paste it on any PC.
 - **Phone remote.** A page on your own network for switching screens, dimming, locking, waking and sending text to your clipboard. Off until you turn it on.
-- **Commands for scripts**, Stream Deck and shortcuts: `DeskFlip.exe /do layout 2`. See [Commands](docs/commands.md).
+- **Commands for scripts**, Stream Deck and shortcuts: `DeskFlipHand.exe /do layout 2`. See [Commands](docs/commands.md).
 - **Hours for each PC:** weekdays, evenings and weekends, this network only, or ask every time. Visitors can be let in for an hour, or only to look.
 - **Sound:** a volume for each PC, and a choice to silence its own speakers.
 - **Monitors one above the other** work properly, even when Windows hides the one showing another PC. DeskFlip now calls them top and bottom.

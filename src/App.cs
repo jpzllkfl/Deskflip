@@ -104,7 +104,7 @@ namespace DeskFlip
 
         public static int Uninstall()
         {
-            if (Secure.Installed) Secure.Disable();
+            if (Secure.Installed) Secure.Disable(); Config.GiveBack();
             Run("netsh", "advfirewall firewall delete rule name=\"DeskFlip\"");
             return Run("schtasks", "/Delete /TN " + Task + " /F");
         }
@@ -161,8 +161,10 @@ namespace DeskFlip
             eng.Trust.Ask = delegate(Peer p) { UI(delegate { new AskForm(eng, p).Show(); }); }; eng.Trust.Notice = delegate(string t, string d) { eng.Hud(t, d, false); }; eng.Trust.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); };
             Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
             Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
+            eng.Glow = delegate { if (cfg.Glow) UI(delegate { Native.POINT q; Native.GetCursorPos(out q); Layout l = eng.CurrentLayout; int i = l.IndexAt(q.X, q.Y); if (i >= 0) new GlowForm(l.Rects[i], Theme.Pc(cfg.Name)).Show(); }); };
             eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
             eng.ShowFind = delegate { UI(delegate { if (find == null) find = new FindForm(eng); find.Open(); }); };
+            ThreadPool.QueueUserWorkItem(delegate { if (Projector.Works()) eng.Set(PcState.Video, true); });
             eng.Start();
             win.Copied = eng.Clip.OnCopied; eng.Clip.Listen();
             win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };

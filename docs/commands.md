@@ -3,7 +3,7 @@
 Anything here can be run by automation, a script, a Stream Deck button or a shortcut:
 
 ```
-"C:\Program Files\DeskFlip\DeskFlip.exe" /do layout 2
+"C:\Program Files\DeskFlip\DeskFlipHand.exe" /do layout 2
 ```
 
 It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be running.

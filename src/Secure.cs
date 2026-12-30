@@ -302,6 +302,12 @@ namespace DeskFlip
 
         // ---- turning it on and off
 
+        // Null unless this is the installed copy with full rights.
+        public static string SettingsDir()
+        {
+            if (!Protected || !IsAdmin) return null; string root = Path.Combine(Path.GetDirectoryName(Exe), "Settings"), d = Path.Combine(root, WindowsIdentity.GetCurrent().User.Value); if (Directory.Exists(d)) return d;
+            DirectorySecurity s = new DirectorySecurity(); s.SetAccessRuleProtection(true, false); foreach (WellKnownSidType w in new WellKnownSidType[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid }) s.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(w, null), FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow)); Directory.CreateDirectory(root, s); Directory.CreateDirectory(d, s); return d;
+        }
         static bool Protected { get { return Exe.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) + "\\", StringComparison.OrdinalIgnoreCase); } }
         const string PolicyKey = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", Policy = "SoftwareSASGeneration", Own = "SOFTWARE\\DeskFlip";
         static bool IsAdmin { get { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); } }

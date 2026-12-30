@@ -23,7 +23,9 @@ echo Testing...
 "%CSC%" %OPT% /target:exe /main:DeskFlip.U /out:out\Tests.exe src\*.cs tests\Tests.cs || exit /b 1
 "%CSC%" %OPT% /target:exe /main:DeskFlip.DragTest /out:out\DragTest.exe src\*.cs tests\DragTest.cs || exit /b 1
 "%CSC%" %OPT% /target:exe /main:DeskFlip.KeyTest /out:out\KeyTest.exe src\*.cs tests\KeyTest.cs || exit /b 1
+"%CSC%" %OPT% /target:exe /main:DeskFlip.VideoTest /out:out\VideoTest.exe src\*.cs tests\VideoTest.cs || exit /b 1
 out\Tests.exe || exit /b 1
+out\VideoTest.exe || exit /b 1
 rem These use the mouse and keyboard for a few seconds.
 out\DragTest.exe out\DeskFlipHand.exe || exit /b 1
 out\KeyTest.exe

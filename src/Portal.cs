@@ -139,7 +139,7 @@ namespace DeskFlip
         protected override void Dispose(bool d)
         {
             base.Dispose(d); if (d) settle.Dispose();
-            lock (gate) { if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
+            lock (gate) { if (projector != null) projector.End(); projector = null; if (bmp != null) bmp.Dispose(); bmp = null; if (mem != IntPtr.Zero) Marshal.FreeHGlobal(mem); mem = IntPtr.Zero; bw = bh = 0; finishing = true; }
         }
 
         // ---- appearing
@@ -272,7 +272,8 @@ namespace DeskFlip
                         if (n < 0 || n > 4100000) throw new InvalidDataException("bad tile");
                         byte[] b = r.ReadBytes(n);
                         if (b.Length != n) throw new InvalidDataException("short tile");
-                        if (kind == 4) Photo(b, w, x, y, tw, th);
+                        if (kind == 5) { if (projector == null) projector = new Projector(); projector.Show(b, (uint*)mem + (long)y * w + x, w, new Rectangle(0, 0, tw, th)); }
+                        else if (kind == 4) Photo(b, w, x, y, tw, th);
                         else
                         {
                             if (kind == 2)
@@ -292,6 +293,7 @@ namespace DeskFlip
             try { BeginInvoke((Action)delegate { if (resized || Screen_) Invalidate(); else Invalidate(dirty); }); } catch { }
         }
 
+        Projector projector;
         void Photo(byte[] b, int w, int x, int y, int tw, int th)
         {
             using (Bitmap q = new Bitmap(new MemoryStream(b)))

@@ -15,7 +15,8 @@ namespace DeskFlip
     {
         const int Part = 1 << 19;
         readonly Engine eng; readonly Control ui; readonly Config cfg;
-        readonly object sending = new object();
+        readonly Dictionary<string, object> laneLocks = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);      // one transfer at a time to each PC
+        object Lane(string pc) { lock (laneLocks) { object o; if (!laneLocks.TryGetValue(pc, out o)) laneLocks[pc] = o = new object(); return o; } }
         int job;
         public static string Incoming { get { return Path.Combine(Environment.GetEnvironmentVariable("DESKFLIP_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DeskFlip"), "Incoming"); } }
 
@@ -23,7 +24,7 @@ namespace DeskFlip
         public void SendFiles(Peer p, string[] files, string token)
         {
             Data d = new Data(); d.Files = files; d.Token = token;
-            ThreadPool.QueueUserWorkItem(delegate { lock (sending) try { Send(p, d, Interlocked.Increment(ref carry)); } catch (Exception e) { Log.Write("Files to " + p.Name + ": " + e.Message); eng.Hud("Those files didn't make it", e.Message, true); } });
+            ThreadPool.QueueUserWorkItem(delegate { lock (Lane(p.Name)) try { Send(p, d, Interlocked.Increment(ref carry)); } catch (Exception e) { Log.Write("Files to " + p.Name + ": " + e.Message); eng.Hud("Those files didn't make it", e.Message, true); } });
         }
         int carry = 1 << 30;
 
@@ -95,6 +96,7 @@ namespace DeskFlip
             }
         }
         public void PutBack(Copied c) { if (c.Text != null) Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, c.Text), true, 20, 50); else Clipboard.SetImage(new Bitmap(new MemoryStream(c.Png))); }
+        public void Text(Action<string> with) { ui.BeginInvoke((Action)delegate { string t = ""; try { t = Clipboard.GetText(); } catch { } with(t); }); }
         // Text from a phone, or a screenshot. From here on it's like anything else that was copied.
         public void Take(string text, string from) { ui.BeginInvoke((Action)delegate { try { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), true, 20, 50); eng.Hud("Ready to paste", "Sent from " + from + ".", false); } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } }); }
         public void Take(Bitmap b) { ui.BeginInvoke((Action)delegate { try { Clipboard.SetImage(b); } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } }); }
@@ -125,7 +127,7 @@ namespace DeskFlip
                     if (d == null || early && d.Files != null || d.Files != null && !eng.Trust.Can(who, May.Files)) { Done(to); return; }
                     if (early && (d.Png != null ? d.Png.Length : 0) + ((d.Text ?? "").Length + (d.Html ?? "").Length + (d.Rtf ?? "").Length) * 2L > 6 << 20) return;
                     lock (gate) { has[to] = now; waiting[to] = new KeyValuePair<string, int>(now, Environment.TickCount); }
-                    ThreadPool.QueueUserWorkItem(delegate { lock (sending) { if (d.Id != id) { Done(to); return; } try { Send(eng.Net.Find(to), d, Interlocked.Increment(ref job)); } catch (Exception e) { Log.Write("Clipboard to " + to + ": " + e.Message); lock (gate) has.Remove(to); if (go < 2) Again(to, false, go); else Done(to); } } });
+                    ThreadPool.QueueUserWorkItem(delegate { lock (Lane(to)) { if (d.Id != id) { Done(to); return; } try { Send(eng.Net.Find(to), d, Interlocked.Increment(ref job)); } catch (Exception e) { Log.Write("Clipboard to " + to + ": " + e.Message); lock (gate) has.Remove(to); if (go < 2) Again(to, false, go); else Done(to); } } });
                 });
             }
             catch { }
@@ -134,7 +136,15 @@ namespace DeskFlip
         void Done(string to) { lock (gate) waiting.Remove(to); }
         // The other PC says whether it has it.
         public void Got(Peer p, string what, bool ok) { lock (gate) { KeyValuePair<string, int> w; if (waiting.TryGetValue(p.Name, out w) && (w.Key == what || w.Key == "")) waiting.Remove(p.Name); if (ok) return; string h; if (has.TryGetValue(p.Name, out h) && h == what) has.Remove(p.Name); } }
-        public void Dropped(Peer p) { In i; lock (incoming) { if (!incoming.TryGetValue(p, out i)) return; incoming.Remove(p); } if (i == null) return; if (i.Open != null) i.Open.Dispose(); if (i.Progress != null) i.Progress.End(); if (i.Token != "" && eng.Hands != null) eng.Hands.Arrived(i.Token, false); }
+readonly Dictionary<string, In> parked = new Dictionary<string, In>();
+        // The connection dropped. Files half way here are kept for a while, in case it comes back.
+        public void Dropped(Peer p)
+        {
+            In i; lock (incoming) { if (!incoming.TryGetValue(p, out i)) return; incoming.Remove(p); } if (i == null) return;
+            if (!i.Files || i.Total < 4 << 20 || i.Begun < 0) { Drop(i); return; } if (i.Open != null) i.Open.Flush(); if (i.Progress != null) i.Progress.Waiting(); string k = p.Id + "/" + i.Id; lock (parked) parked[k] = i; Log.Write("Files from " + p.Name + " are waiting for it to come back");
+            System.Threading.Timer t = null; t = new System.Threading.Timer(delegate { t.Dispose(); In z; lock (parked) { if (!parked.TryGetValue(k, out z) || z != i) return; parked.Remove(k); } Drop(i); try { Directory.Delete(i.Dir, true); } catch { } eng.Hud("Files from " + i.From + " didn't finish", "It didn't come back in time.", true); }, null, 200000, Timeout.Infinite);
+        }
+        void Drop(In i) { if (i.Open != null) i.Open.Dispose(); if (i.Progress != null) i.Progress.End(); if (i.Token != "" && eng.Hands != null) eng.Hands.Arrived(i.Token, false); }
         public void Forget(string pc) { lock (gate) { has.Remove(pc); waiting.Remove(pc); } }
         // Something is on its way there right now, and pasting should wait for it.
         public bool Busy(Peer p)
@@ -167,25 +177,35 @@ namespace DeskFlip
             Packet k = new Packet(Msg.ClipBegin); k.W.Write(j); k.W.Write(ms.Length); k.W.Write(files); k.W.Write(total); k.W.Write(d.Token); k.W.Write(d.Id); eng.Net.SendBulk(p, 1, k);
             byte[] all = ms.ToArray();
             for (int o = 0; o < all.Length; o += Part) { k = new Packet(Msg.ClipPart); k.W.Write(j); int n = Math.Min(Part, all.Length - o); k.W.Write(n); k.W.Write(all, o, n); eng.Net.SendBulk(p, 1, k); }
-            byte[] buf = new byte[Part]; Move mv = new Move(this, p, j, total, false, d.Files);
-            try {
-            foreach (KeyValuePair<string, string> f in list)
+            byte[] buf = new byte[Part]; Move mv = new Move(this, p, j, total, false, d.Files); int at = 0; long from = 0; bool begun = false;
+            try
             {
-                bool dir = f.Key == null;
-                k = new Packet(Msg.FileBegin); k.W.Write(j); k.W.Write(f.Value); k.W.Write(dir); eng.Net.SendBulk(p, 1, k);
-                if (dir) continue;
-                using (FileStream fs = new FileStream(f.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                {
-                    int n;
-                    while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                while (true)
+                    try
                     {
-                        if (d.Token == "" && d.Id != id || mv.Stopped) { k = new Packet(Msg.ClipEnd); k.W.Write(j); k.W.Write(d.Token); k.W.Write(false); eng.Net.SendBulk(p, 1, k); lock (gate) has.Remove(p.Name); return; }       // something newer was copied
-                        k = new Packet(Msg.FilePart); k.W.Write(j); k.W.Write(n); k.W.Write(buf, 0, n); eng.Net.SendBulk(p, 1, k); mv.Step(n);
+                        for (; at < list.Count; at++, from = 0, begun = false)
+                        {
+                            KeyValuePair<string, string> f = list[at]; bool dir = f.Key == null; if (!begun) { k = new Packet(Msg.FileBegin); k.W.Write(j); k.W.Write(f.Value); k.W.Write(dir); Road(p, k); begun = true; } if (dir) continue;
+                            using (FileStream fs = new FileStream(f.Key, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                            {
+                                int n; fs.Seek(from, SeekOrigin.Begin);
+                                while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+                                {
+                                    if (d.Token == "" && d.Id != id || mv.Stopped) { k = new Packet(Msg.ClipEnd); k.W.Write(j); k.W.Write(d.Token); k.W.Write(false); Road(p, k); lock (gate) has.Remove(p.Name); return; }       // something newer was copied
+                                    k = new Packet(Msg.FilePart); k.W.Write(j); k.W.Write(n); k.W.Write(buf, 0, n); Road(p, k); from += n; mv.Step(n);
+                                }
+                            }
+                        }
+                        k = new Packet(Msg.ClipEnd); k.W.Write(j); k.W.Write(d.Token); k.W.Write(true); Road(p, k); break;
                     }
-                }
+                    catch (RoadLost e)
+                    {
+                        // The connection dropped. Wait for that PC to come back, then carry on from the last byte it has.
+                        if (!files || total < 4 << 20) throw; Peer back; long[] where = Rejoin(p, j, mv, out back); if (where == null) throw new IOException(e.Message + ", and it didn't come back"); p = back; if (where[0] == -2) break;
+                        Log.Write("Carrying on with files to " + p.Name); if (where[0] < 0) { at = 0; from = 0; begun = false; } else { at = (int)Math.Min(list.Count, where[0]); from = where[1]; begun = true; } mv.At(p, where[2]);
+                    }
             }
-            k = new Packet(Msg.ClipEnd); k.W.Write(j); k.W.Write(d.Token); k.W.Write(true); eng.Net.SendBulk(p, 1, k);
-            } finally { mv.End(); }
+            finally { mv.End(); }
             if (skipped > 0) eng.Hud("Some files were left out", skipped + " couldn't be read. The log has the reasons.", true);
         }
 
@@ -195,16 +215,34 @@ namespace DeskFlip
         public void Stop(int j) { lock (stopped) stopped.Add(j); }
         class Move
         {
-            readonly ClipShare c; readonly Peer p; readonly int j; readonly long total; readonly bool here; readonly string what, key; long done, last; readonly int t0 = Environment.TickCount; int shown; bool up;
+            readonly ClipShare c; Peer p; long first; readonly int j; readonly long total; readonly bool here; readonly string what, key; long done, last; int t0 = Environment.TickCount; int shown; bool up;
             public Move(ClipShare s, Peer q, int id, long all, bool incoming, string[] names) { c = s; p = q; j = id; total = all; here = incoming; key = (incoming ? "in" : "out") + q.Id + id; what = names == null || names.Length == 0 ? "Files" : names.Length == 1 ? Path.GetFileName(names[0].TrimEnd('\\')) : names.Length + " items"; }
+            public void At(Peer q, long n) { p = q; done = last = n; t0 = Environment.TickCount; first = n; }
+            public void Waiting() { if (c.eng.ShowPill == null || total < 8 << 20) return; up = true; Pill x = new Pill(); x.Key = key; x.Pc = p.Name; x.Title = "Waiting for " + p.Name; x.Detail = "Files carry on when it's back"; x.Done = total == 0 ? 0 : done / (float)total; if (!here) { x.Button = "Stop"; x.Do = delegate { c.Stop(j); }; } c.eng.ShowPill(x); }
             public bool Stopped { get { lock (c.stopped) return c.stopped.Contains(j) && !here; } }
             public void Step(int n)
             {
                 done += n; int now = Environment.TickCount, ms = unchecked(now - t0); if (total < 8 << 20 || ms < 600 || up && unchecked(now - shown) < 200 || c.eng.ShowPill == null) return;
-                double rate = done * 1000.0 / Math.Max(1, ms); shown = now; up = true; last = done; double left = (total - done) / Math.Max(1, rate); Pill x = new Pill(); x.Key = key; x.Pc = p.Name; x.Title = what + (here ? " from " : " to ") + p.Name; x.Done = total == 0 ? 0 : done / (float)total;
+                double rate = (done - first) * 1000.0 / Math.Max(1, ms); shown = now; up = true; last = done; double left = (total - done) / Math.Max(1, rate); Pill x = new Pill(); x.Key = key; x.Pc = p.Name; x.Title = what + (here ? " from " : " to ") + p.Name; x.Done = total == 0 ? 0 : done / (float)total;
                 x.Detail = (done >> 20) + " of " + (total >> 20) + " MB, " + (rate / (1 << 20)).ToString("0") + " MB/s" + (left > 3 ? ", " + (left < 90 ? (int)left + " s" : (int)(left / 60) + " min") + " left" : ""); x.Button = "Stop"; x.Do = delegate { if (here) { Packet k = new Packet(Msg.StopFiles); k.W.Write(j); p.Send(k); } else c.Stop(j); }; c.eng.ShowPill(x);
             }
             public void End() { if (up && c.eng.DropPill != null) c.eng.DropPill(key); lock (c.stopped) c.stopped.Remove(j); }
+        }
+
+        class RoadLost : IOException { public RoadLost(string m) : base(m) { } }
+        void Road(Peer p, Packet k) { try { eng.Net.SendBulk(p, 1, k); } catch (Exception e) { throw new RoadLost(e.Message); } }
+        readonly Dictionary<int, long[]> answers = new Dictionary<int, long[]>();
+        public void At(int j, long file, long pos, long got) { lock (answers) { answers[j] = new long[] { file, pos, got }; Monitor.PulseAll(answers); } }
+        long[] Rejoin(Peer was, int j, Move mv, out Peer back)
+        {
+            back = null; mv.Waiting(); DateTime end = DateTime.UtcNow.AddMinutes(3);
+            while (DateTime.UtcNow < end && !mv.Stopped)
+            {
+                Thread.Sleep(500); Peer q = eng.Net.Find(was.Name); if (q == null || q == was || q.Closed || q.Id != was.Id) continue; Thread.Sleep(300); lock (answers) answers.Remove(j);
+                try { Packet k = new Packet(Msg.FilesResume); k.W.Write(j); eng.Net.SendBulk(q, 1, k); } catch { continue; }
+                lock (answers) { if (!answers.ContainsKey(j)) Monitor.Wait(answers, 8000); long[] w; if (answers.TryGetValue(j, out w)) { answers.Remove(j); back = q; return w; } }
+            }
+            return null;
         }
 
         int skipped;
@@ -235,13 +273,18 @@ namespace DeskFlip
         }
 
         // ---- receiving, one transfer at a time per PC
-        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files; public string Dir, Token = "", Clip = "", From = ""; public FileStream Open; public Move Progress; public List<string> Top = new List<string>(); }
+        class In { public int Id; public MemoryStream Data = new MemoryStream(); public long Want, Total, Got; public bool Files; public string Dir, Token = "", Clip = "", From = ""; public FileStream Open; public Move Progress; public int Begun = -1; public long Pos; public List<string> Top = new List<string>(); }
         readonly Dictionary<Peer, In> incoming = new Dictionary<Peer, In>();
 
         public void OnBulk(Peer p, Msg t, BinaryReader r)
         {
             int id = r.ReadInt32(); In i;
             lock (incoming) incoming.TryGetValue(p, out i);
+            if (t == Msg.FilesResume)
+            {
+                In back; string key = p.Id + "/" + id; lock (parked) { if (parked.TryGetValue(key, out back)) parked.Remove(key); } if (back != null) { lock (incoming) incoming[p] = back; if (back.Progress != null) back.Progress.At(p, back.Got); }
+                Packet a = new Packet(Msg.FilesAt); a.W.Write(id); a.W.Write(back == null ? -2L : back.Begun); a.W.Write(back == null ? 0L : back.Pos); a.W.Write(back == null ? 0L : back.Got); p.Send(a); return;
+            }
             if (t == Msg.ClipEnd && (i == null || i.Id != id)) { string k = r.ReadString(); if (k != "" && eng.Hands != null) eng.Hands.Arrived(k, false); return; }
             if (t == Msg.ClipBegin)
             {
@@ -262,7 +305,7 @@ namespace DeskFlip
             {
                 if (i.Open != null) { i.Open.Dispose(); i.Open = null; }
                 string rel = SafeRelative(r.ReadString()); bool dir = r.ReadBoolean();
-                if (rel == null || !i.Files) return;
+                i.Begun++; i.Pos = 0; if (rel == null || !i.Files) return;
                 string full = Path.Combine(i.Dir, rel);
                 if (rel.IndexOf('\\') < 0) i.Top.Add(full);
                 if (dir) Directory.CreateDirectory(full); else i.Open = new FileStream(full, FileMode.Create, FileAccess.Write);
@@ -270,7 +313,7 @@ namespace DeskFlip
             else if (t == Msg.FilePart)
             {
                 int n = r.ReadInt32(); i.Got += n; if (i.Progress != null) i.Progress.Step(n);
-                if (i.Open != null && i.Got <= i.Total + (64 << 20)) i.Open.Write(r.ReadBytes(n), 0, n);
+                if (i.Open != null && i.Got <= i.Total + (64 << 20)) { i.Open.Write(r.ReadBytes(n), 0, n); } i.Pos += n;
             }
             else if (t == Msg.ClipEnd)
             {

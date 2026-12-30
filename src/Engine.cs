@@ -234,10 +234,10 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17; public Action ShowHistory, ShowFind;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19; public Action Glow; public Action ShowHistory, ShowFind;
         public void Do(int code)
         {
-            if (code < Picker) { RunSceneAsync(code); return; } if (code > Shot) return;
+            if (code < Picker) { RunSceneAsync(code); return; } if (code > Listen_) return;
             Post(delegate
             {
                 if (!Cfg.KeyboardHere) { foreach (Peer p in Near()) if (p.KeyboardHere) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); return; } }
@@ -251,7 +251,7 @@ namespace DeskFlip
         void DoHere(int code)
         {
             if (code == Picker && ShowPicker != null) ShowPicker();
-            if (code == CtrlAltDel) CtrlAltDelHere(); if (code == History_ && ShowHistory != null) ShowHistory(); if (code == FindFiles && ShowFind != null) ShowFind(); if (code == Shot) ShotHere();
+            if (code == CtrlAltDel) CtrlAltDelHere(); if (code == History_ && ShowHistory != null) ShowHistory(); if (code == FindFiles && ShowFind != null) ShowFind(); if (code == Shot) ShotHere(); if (code == OpenLink) LinkFromHere(); if (code == Listen_) Voice.Listen(this);
             if (code == SendWindow && SendWindowHere != null) SendWindowHere();
         }
         public Action SendWindowHere;
@@ -476,7 +476,7 @@ namespace DeskFlip
         void ChangeFocus(string f, int slot, double rx, double ry)
         {
             string old = focus;
-            focus = f;
+            focus = f; if (Same(f, Cfg.Name) && !Same(old, f) && old != "" && Glow != null) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(30); Glow(); });
             crossing = false;
             if (Same(f, Cfg.Name))
             {
@@ -745,6 +745,8 @@ namespace DeskFlip
                 case Msg.Hear: { bool on = r.ReadBoolean(), hush = r.BaseStream.Position < r.BaseStream.Length && r.ReadBoolean(); if (Sound != null) Sound.Asked(p, on, hush); return; }
                 case Msg.Power: { string w = r.ReadString(); Journal.Write(p.Name + " asked for: " + w); PowerHere(w, p.Name); return; }
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
+                case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
+                case Msg.Link: { string u = r.ReadString(); Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
                 case Msg.Find: OnFind(p, r.ReadString()); return;
                 case Msg.Fetch: OnFetch(p, r.ReadString()); return;
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
@@ -817,7 +819,7 @@ namespace DeskFlip
         {
             switch (t)
             {
-                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: return May.Control;
+                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: case Msg.Link: return May.Control;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: case Msg.DeskAsk: case Msg.AppsAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore: case Msg.WinSize: case Msg.WinAsk: return May.Windows;
                 case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: case Msg.Find: case Msg.Fetch: return May.Files;
                 case Msg.Hear: return May.Hear;
@@ -835,7 +837,7 @@ namespace DeskFlip
             if (!Gate) return true;
             // Nobody has signed in. Type, click and look, but nothing that could start a program as the system account.
             if (t == Msg.PutWin) { long at = r.BaseStream.Position, h = r.ReadInt64(); r.BaseStream.Position = at; return h < 0 && h >= -16; }
-            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || need == May.Files || need == May.Hear);
+            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || t == Msg.Link || need == May.Files || need == May.Hear);
         }
         readonly Dictionary<string, int> touched = new Dictionary<string, int>(); readonly HashSet<string> shown = new HashSet<string>();
 
@@ -882,6 +884,8 @@ namespace DeskFlip
         {
             if (t == Msg.FoundFiles) { OnFound(p, r); return; }
             if (Gate) return;
+            if (t == Msg.FilesResume) { if (Clip != null) Clip.OnBulk(p, t, r); return; }
+            if (t == Msg.Mic) { if (Sound != null) Sound.HeardMic(p, r); return; }
             if (t == Msg.Sound) { if (Sound != null) Sound.Heard(p, r); return; }
             if (t >= Msg.WinOpen && t <= Msg.WinClose) { if (Portals != null && Cfg.ShareWindows) Portals.OnBulk(p, t, r); }
             else if (t >= Msg.DeskList) { if (Desk != null) Desk.OnBulk(p, t, r); }

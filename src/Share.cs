@@ -686,6 +686,7 @@ namespace DeskFlip
 
         void Free()
         {
+            if (filmer != null) { filmer.End(); filmer = null; }
             if (dc != IntPtr.Zero) { Native.SelectObject(dc, oldBmp); Native.DeleteDC(dc); dc = IntPtr.Zero; }
             if (bmp != IntPtr.Zero) { Native.DeleteObject(bmp); bmp = IntPtr.Zero; }
             if (prev != IntPtr.Zero) { Marshal.FreeHGlobal(prev); prev = IntPtr.Zero; }
@@ -773,6 +774,8 @@ namespace DeskFlip
                     parts.Clear(); Changes(cur, old, gw, gh, false, parts);
                 }
             }
+            Packet reel = changed && !needAll ? Film(cur, old, gw, gh, parts) : null; if (reel != null) { parts.Clear(); Changes(cur, old, gw, gh, false, parts); lastChange = Environment.TickCount; Ship(reel); if (parts.Count == 0) return true; }
+            else if (filmer != null && unchecked(Environment.TickCount - filmed) > 500) { filmer.End(); filmer = null; }
             bool sharpen = false;
             if (changed) lastChange = Environment.TickCount;
             else if (unchecked(Environment.TickCount - lastChange) > 250) { sharpen = true; if (!Changes(cur, old, gw, gh, true, parts)) return false; }
@@ -801,6 +804,25 @@ namespace DeskFlip
             if (pk != null) { pk.W.Write((byte)0); Ship(pk); }
             needAll = false;
             return any;
+        }
+
+        // ---- parts that never sit still go as video
+
+        byte[] heat; Filmer filmer; int filmed; bool noFilm;
+        Packet Film(uint* cur, uint* old, int gw, int gh, List<Rectangle> parts)
+        {
+            if (noFilm || (peer.State & PcState.Video) == 0) return null; if (heat == null || heat.Length != gw * gh) { heat = new byte[gw * gh]; if (filmer != null) { filmer.End(); filmer = null; } }
+            for (int i = 0; i < heat.Length; i++) if (heat[i] > 0) heat[i]--;
+            foreach (Rectangle r in parts) for (int y = r.Y / TH; y <= (r.Bottom - 1) / TH; y++) for (int x = r.X / TW; x <= (r.Right - 1) / TW; x++) heat[y * gw + x] = (byte)Math.Min(30, heat[y * gw + x] + 3);
+            int x0 = gw, y0 = gh, x1 = -1, y1 = -1, n = 0; for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) if (heat[y * gw + x] >= 14) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+            Rectangle hot = n == 0 ? Rectangle.Empty : Rectangle.FromLTRB(x0 * TW, y0 * TH, Math.Min(w, (x1 + 1) * TW), Math.Min(h, (y1 + 1) * TH)); bool good = hot.Width >= 192 && hot.Height >= 96 && n * 2 >= (x1 - x0 + 1) * (y1 - y0 + 1);
+            int bits = (int)Math.Max(800000, Math.Min(24000000, Math.Min(rate * 8 * .6, hot.Width * (double)hot.Height * 30 * .12))), age = filmer == null ? 0 : unchecked(Environment.TickCount - filmer.Started);
+            if (filmer != null && age > 1500 && (!good || !filmer.Box.Contains(hot) || (long)hot.Width * hot.Height * 2 < (long)filmer.Box.Width * filmer.Box.Height || rate * 8 * .6 < filmer.Bits * .5)) { filmer.End(); filmer = null; }
+            if (filmer == null) { if (!good) return null; try { filmer = new Filmer(hot, bits); Log.Write("Sending " + hot.Width + "x" + hot.Height + " as video, " + bits / 1000 + " kbps"); } catch (Exception e) { noFilm = true; Log.Write("Sending stills instead of video: " + e.Message); return null; } }
+            Rectangle b = filmer.Box; bool any = false; foreach (Rectangle r in parts) if (r.IntersectsWith(b)) { any = true; break; } if (!any) return null; filmed = Environment.TickCount;
+            Pixels.CopyTile(cur, old, fw, b.X, b.Y, b.Width, b.Height); for (int y = b.Y / TH; y <= (b.Bottom - 1) / TH; y++) for (int x = b.X / TW; x <= (b.Right - 1) / TW; x++) soft[y * gw + x] = true;
+            byte[] f; try { f = filmer.Frame(old, fw); } catch (Exception e) { noFilm = true; filmer.End(); filmer = null; Log.Write("Video stopped: " + e.Message); return null; }
+            Packet p = Tiles(); if (f != null) { p.W.Write((byte)5); Box(p, b); p.W.Write(f.Length); p.W.Write(f); } p.W.Write((byte)0); return p;
         }
 
         // Changed tiles, joined into the largest boxes that come easily.

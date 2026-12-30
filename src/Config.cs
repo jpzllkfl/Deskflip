@@ -7,6 +7,9 @@ using System.Text;
 
 namespace DeskFlip
 {
+#if NETCOREAPP
+    enum DataProtectionScope { CurrentUser, LocalMachine }
+#endif
     static class Log
     {
         static readonly object gate = new object();
@@ -58,8 +61,21 @@ namespace DeskFlip
 
     class Config
     {
-        public static string Dir = Environment.GetEnvironmentVariable("DESKFLIP_DIR")
-            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskFlip");
+        static string OldDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskFlip"); } }
+        public static string Dir = Home();
+        static string Home()
+        {
+            string d = Environment.GetEnvironmentVariable("DESKFLIP_DIR"); if (d != null) return d;
+#if !LINUX
+            // Installed and running as administrator: beside the program, where nothing less can change who's allowed in.
+            try { d = Secure.SettingsDir(); if (d != null) { Take(OldDir, d); return d; } } catch (Exception e) { try { File.AppendAllText(Path.Combine(OldDir, "deskflip.log"), "Settings stay where they were: " + e.Message + "\r\n"); } catch { } }
+#endif
+            return OldDir;
+        }
+        static readonly string[] kept = { "deskflip.ini", "signing.key", "connections.txt" };
+        // Copied first, removed after. A PC is never left with neither.
+        public static void Take(string from, string to) { foreach (string f in kept) { string a = Path.Combine(from, f), b = Path.Combine(to, f); if (!File.Exists(a) || File.Exists(b)) continue; File.Copy(a, b); if (new FileInfo(b).Length == new FileInfo(a).Length) File.Delete(a); } }
+        public static void GiveBack() { if (Dir != OldDir && Environment.GetEnvironmentVariable("DESKFLIP_DIR") == null) { Directory.CreateDirectory(OldDir); Take(Dir, OldDir); } }
         public static string FilePath { get { return Path.Combine(Dir, "deskflip.ini"); } }
 
         public string Name = "";
@@ -78,7 +94,7 @@ namespace DeskFlip
         public List<string> Peers = new List<string>();
         public List<Wire> Wires = new List<Wire>();
         public List<Rule> Rules = new List<Rule>(); public List<Spot> Spots = new List<Spot>();      // copied and swapped, never changed in place
-        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, History = true, NewPCs = true;
+        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, PhoneSees, History = true, NewPCs = true, Glow = true, CtrlIsCmd = true;
         public System.Drawing.Rectangle[] Place = new System.Drawing.Rectangle[0];      // where each shared monitor sits on the desk, as Windows last saw them all
         // Settings an administrator has fixed, from the registry. They win over the file and can't be changed in the app.
         public readonly HashSet<string> Fixed = new HashSet<string>();
@@ -133,11 +149,13 @@ namespace DeskFlip
         {
             Config c = new Config(); foreach (string raw in File.ReadAllLines(file)) c.Line(raw, scope); c.Policy(); return c;
         }
-        static readonly string[] fixable = { "share_input", "share_clipboard", "share_files", "share_windows", "use_tailscale", "auto_update", "phone", "history", "new_pcs", "max_file_mb", "keep_awake", "cross_edges", "dock" };
+        static readonly string[] fixable = { "share_input", "share_clipboard", "share_files", "share_windows", "use_tailscale", "auto_update", "phone", "phone_sees", "glow", "history", "new_pcs", "max_file_mb", "keep_awake", "cross_edges", "dock" };
         const string PolicyKey = "SOFTWARE\\Policies\\DeskFlip";
         public void Policy()
         {
+#if !LINUX
             try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64).OpenSubKey(PolicyKey)) { Fixed.Clear(); if (k == null) return; foreach (string n in fixable) { object v = k.GetValue(n); if (v == null) continue; Line(n + " = " + v, DataProtectionScope.CurrentUser); Fixed.Add(n); } } } catch (Exception e) { Log.Write("Policy: " + e.Message); }
+#endif
         }
         void Line(string raw, DataProtectionScope scope)
         {
@@ -153,6 +171,9 @@ namespace DeskFlip
                 else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (x.Length > 3 && x[3].Trim() != "") f.When = x[3].Trim()[0]; if (x.Length > 4) long.TryParse(x[4], out f.Until); if (x.Length > 5 && int.TryParse(x[5], out n)) f.Vol = Math.Max(0, Math.Min(100, n)); f.Mute = x.Length > 6 && x[6].Trim() == "mute"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
                 else if (kl.StartsWith("block.")) { if (kl.Length == 70) c.Blocked[kl.Substring(6)] = CleanName(v); }
                 else if (kl == "phone") c.PhoneOn = Yes(v);
+                else if (kl == "phone_sees") c.PhoneSees = Yes(v);
+                else if (kl == "mac_ctrl_is_cmd") c.CtrlIsCmd = Yes(v);
+                else if (kl == "glow") c.Glow = Yes(v);
                 else if (kl == "history") c.History = Yes(v);
                 else if (kl == "new_pcs") c.NewPCs = Yes(v);
                 else if (kl.StartsWith("phone.")) { if (kl.Length == 70) c.Phones[kl.Substring(6)] = v; }
@@ -234,6 +255,8 @@ namespace DeskFlip
             for (int i = 0; i < Spots.Count; i++) b.AppendLine("open." + (i + 1) + " = " + Spots[i]);
             b.AppendLine("; The page for your phone, and what you've copied lately (kept in memory only).");
             b.AppendLine("phone = " + YN(PhoneOn)); b.AppendLine("history = " + YN(History));
+            b.AppendLine("; Let a connected phone or tablet look at this PC's screen."); b.AppendLine("phone_sees = " + YN(PhoneSees));
+            b.AppendLine("; A line of light round the screen the mouse has just arrived on."); b.AppendLine("glow = " + YN(Glow)); if (!CtrlIsCmd) b.AppendLine("mac_ctrl_is_cmd = no");
             if (!NewPCs) b.AppendLine("new_pcs = no");
             lock (Phones) foreach (KeyValuePair<string, string> f in Phones) b.AppendLine("phone." + f.Key + " = " + f.Value);
             if (Place.Length > 0) b.AppendLine("desk = " + string.Join(" | ", Array.ConvertAll<System.Drawing.Rectangle, string>(Place, delegate(System.Drawing.Rectangle q) { return q.X + " " + q.Y + " " + q.Width + " " + q.Height; })));
@@ -259,11 +282,22 @@ namespace DeskFlip
 
         static string Protect(string s, DataProtectionScope scope)
         {
+#if NETCOREAPP
+            return "plain:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(s));      // the file itself is for you alone
+#else
             return Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, scope));
+#endif
         }
         static string Unprotect(string s, DataProtectionScope scope)
         {
-            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, scope)); }
+            try
+            {
+#if NETCOREAPP
+                return s.StartsWith("plain:") ? Encoding.UTF8.GetString(Convert.FromBase64String(s.Substring(6))) : "";
+#else
+                return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, scope));
+#endif
+            }
             catch { return ""; }
         }
     }

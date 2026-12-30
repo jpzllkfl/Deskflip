@@ -15,7 +15,7 @@ namespace DeskFlip
 {
     partial class Engine
     {
-        public const string Help = "layout 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | status";
+        public const string Help = "layout 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | listen | status";
         static readonly string[] safe = { "layout", "home", "show", "lock", "sleep", "wake", "brightness", "contrast", "dim", "copy", "status" };
         // What a phone may ask for: nothing that shuts a PC down, opens a window or reads anything back but the status.
         public static bool PhoneMay(string line) { return Array.IndexOf(safe, (line ?? "").Trim().Split(' ')[0].ToLowerInvariant()) >= 0; }
@@ -42,6 +42,16 @@ namespace DeskFlip
                 case "brightness": case "contrast": if (!int.TryParse(a, out n) || n < 0 || n > 100) return "Give a number from 0 to 100."; Level(c == "contrast" ? (byte)0x12 : (byte)0x10, n); return "ok";
                 case "dim": { int now = Bright; Level(0x10, now > 25 ? 15 : 70); return "ok"; }
                 case "copy": if (a == "" || a.Length > 50000 || Clip == null) return "Nothing to copy."; Clip.Take(a, "your phone"); return "ok";
+                case "open":
+                {
+                    int on = a.LastIndexOf(" on ", StringComparison.OrdinalIgnoreCase); string to = on > 0 ? Named(a.Substring(on + 4).Trim()) : Cfg.Name, u = on > 0 ? a.Substring(0, on).Trim() : a; if (to == null) return "No PC called " + a.Substring(on + 4) + " is connected."; if (Web(u) == null) return "That isn't a web address.";
+                    if (Same(to, Cfg.Name)) { OpenHere(u); return "ok"; } Packet k = new Packet(Msg.Link); k.W.Write(u); Net.Find(to).Send(k); return "ok";
+                }
+#if SIM
+                case "drop": foreach (Peer p in Net.All()) p.Close(); return "ok";
+#endif
+                case "listen": Do(Listen_); return "ok";
+                case "mic": { if (a.ToLowerInvariant() == "off") { Sound.MicTo(null); return "ok"; } string pc = Named(a); if (pc == null || Same(pc, Cfg.Name)) return "Say which other PC should hear this microphone, or off."; Sound.MicTo(Net.Find(pc)); return "ok"; }
                 case "status": return "ok " + StatusJson();
             }
             return "Commands: " + Help;
@@ -52,7 +62,7 @@ namespace DeskFlip
         static string Q(string s) { StringBuilder b = new StringBuilder("\""); foreach (char c in s ?? "") if (c == '"' || c == '\\') b.Append('\\').Append(c); else if (c < 32 || c == '<') b.Append("\\u").Append(((int)c).ToString("x4")); else b.Append(c); return b.Append('"').ToString(); }
         public string StatusJson()
         {
-            StringBuilder b = new StringBuilder("{\"name\":" + Q(Cfg.Name) + ",\"focus\":" + Q(focus) + ",\"brightness\":" + Bright + ",\"screens\":["); Layout l = layout;
+            StringBuilder b = new StringBuilder("{\"name\":" + Q(Cfg.Name) + ",\"focus\":" + Q(focus) + ",\"sees\":" + (Cfg.PhoneSees ? "true" : "false") + ",\"brightness\":" + Bright + ",\"screens\":["); Layout l = layout;
             for (int i = 0; i < l.Owners.Length; i++) b.Append(i > 0 ? "," : "").Append("{\"name\":" + Q(ScreenName(i)) + ",\"shows\":" + Q(Portals != null && Portals.ScreenOn(i) != null ? Portals.ScreenOn(i) : l.Owners[i]) + "}");
             b.Append("],\"pcs\":["); List<string> all = PCs(); foreach (Peer p in Far()) all.Add(p.Name); bool f = true;
             foreach (string pc in all) { Peer p = Net.Find(pc); int s = p == null ? mine : p.State; b.Append(f ? "" : ",").Append("{\"name\":" + Q(pc) + ",\"state\":" + Q((s & PcState.Locked) != 0 ? "locked" : (s & PcState.Dark) != 0 ? "screen off" : "on") + ",\"far\":" + (IsFar(pc) ? "true" : "false") + "}"); f = false; }
@@ -78,6 +88,22 @@ namespace DeskFlip
         }
         void LevelHere(byte what, int percent) { if (what == 0x10) Bright = percent; else Contrast = percent; ddc.Add(delegate { foreach (Mon m in Monitors.List()) { int now, max; if (Monitors.Get(m, what, out now, out max) && max > 0) Monitors.Set(m, what, percent * max / 100); } }); }
         public void ReadLevels() { ddc.Add(delegate { foreach (Mon m in Monitors.List()) { int now, max; if (Monitors.Get(m, 0x10, out now, out max) && max > 0) { Bright = now * 100 / max; if (Monitors.Get(m, 0x12, out now, out max) && max > 0) Contrast = now * 100 / max; if (PeersChanged != null) PeersChanged(); return; } } }); }
+
+        // ---- web pages: opened for real on the other PC, in its own browser
+
+        public static string Web(string u) { Uri x; u = (u ?? "").Trim(); return u.Length < 4000 && u.IndexOfAny(new char[] { '"', ' ', '\r', '\n', '\t' }) < 0 && Uri.TryCreate(u, UriKind.Absolute, out x) && (x.Scheme == "http" || x.Scheme == "https") && x.Host != "" ? x.AbsoluteUri : null; }
+        bool OpenHere(string u)
+        {
+            u = Web(u); if (u == null) return false; Log.Write("Opening a link");
+#if !SIM
+            Process.Start("explorer.exe", "\"" + u + "\"");      // as you, in your browser, not as administrator
+#endif
+            return true;
+        }
+        void LinkFromHere()
+        {
+            if (Clip == null) return; Clip.Text(delegate(string t) { if (Web(t) == null) { Hud("Copy a link first", "Then Ctrl+Alt+O opens it on the other PC.", false); return; } Peer to = null; foreach (Peer p in Net.All()) if (layout.Shows(p.Name)) to = p; if (to == null) { List<Peer> l = Near(); if (l.Count == 0) l = Far(); if (l.Count > 0) to = l[0]; } if (to == null) { Hud("No other PC is connected", "", false); return; } Packet k = new Packet(Msg.Link); k.W.Write(t.Trim()); to.Send(k); Hud("Opened on " + to.Name, Web(t).Length > 60 ? Web(t).Substring(0, 60) + "..." : Web(t), false); });
+        }
 
         // ---- lock, sleep, restart and shut down, one PC or all of them
 
@@ -111,7 +137,7 @@ namespace DeskFlip
             catch (Exception e) { Log.Write("Screenshot: " + e.Message); Hud("Couldn't take a screenshot", e.Message, true); }
         }
 
-        // ---- "DeskFlip.exe /do layout 2", for scripts, Stream Deck and shortcuts
+        // ---- "DeskFlipHand.exe /do layout 2", for scripts, Stream Deck and shortcuts
 
         static string PipeName { get { return "DeskFlipDo" + (Environment.GetEnvironmentVariable("DESKFLIP_DIR") ?? "").Replace("\\", "_").Replace(":", ""); } }
         void Listen()

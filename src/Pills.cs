@@ -9,6 +9,19 @@ namespace DeskFlip
 {
     class Pill { public string Key, Title, Detail, Button; public float Done = -1; public Action Do; public string Pc; public int Tick; }
 
+    // A line of light round the screen you've just arrived on, in that PC's colour.
+    class GlowForm : Form
+    {
+        readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); readonly int born = Environment.TickCount;
+        public GlowForm(Rectangle r, Color c)
+        {
+            FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None; Bounds = r; BackColor = c; Opacity = .9; int w = Math.Max(4, r.Height / 220); Region g = new Region(new Rectangle(0, 0, r.Width, r.Height)); g.Exclude(new Rectangle(w, w, r.Width - 2 * w, r.Height - 2 * w)); Region = g;
+            t.Interval = 25; t.Tick += delegate { int a = unchecked(Environment.TickCount - born); if (a > 750) { t.Dispose(); Close(); Dispose(); } else if (a > 300) Opacity = .9 * (750 - a) / 450.0; }; t.Start();
+        }
+        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x08000000 | 0x80 | 0x20 | 0x8; return c; } }
+    }
+
     class Pills : Canvas
     {
         const float PW = 336, PH = 74; readonly Engine eng; readonly List<Pill> list = new List<Pill>();
