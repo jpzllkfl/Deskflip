@@ -62,7 +62,8 @@ namespace DeskFlip
     class Config
     {
         static string OldDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "DeskFlip"); } }
-        public static string Dir = Home();
+        static readonly string[] kept = { "deskflip.ini", "signing.key", "connections.txt" };
+        public static string Dir = Home();      // after the list above, which it needs
         static string Home()
         {
             string d = Environment.GetEnvironmentVariable("DESKFLIP_DIR"); if (d != null) return d;
@@ -72,7 +73,6 @@ namespace DeskFlip
 #endif
             return OldDir;
         }
-        static readonly string[] kept = { "deskflip.ini", "signing.key", "connections.txt" };
         // Copied first, removed after. A PC is never left with neither.
         public static void Take(string from, string to) { foreach (string f in kept) { string a = Path.Combine(from, f), b = Path.Combine(to, f); if (!File.Exists(a) || File.Exists(b)) continue; File.Copy(a, b); if (new FileInfo(b).Length == new FileInfo(a).Length) File.Delete(a); } }
         public static void GiveBack() { if (Dir != OldDir && Environment.GetEnvironmentVariable("DESKFLIP_DIR") == null) { Directory.CreateDirectory(OldDir); Take(Dir, OldDir); } }
