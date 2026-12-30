@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs inside an Arch container with the kernel's own input devices: a real Wayland desktop (sway), and Plasma's KWin inside that.
-cd "$(dirname "$0")/.."; exe=$PWD/out/deskflip.exe; bad=0; export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp/home DESKFLIP_DIR=/tmp/df XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=builtin; mkdir -p -m 700 $XDG_RUNTIME_DIR $HOME $DESKFLIP_DIR
+cd "$(dirname "$0")/.."; exe=$PWD/out/deskflip.exe; bad=0; export XDG_RUNTIME_DIR=/tmp/run HOME=/tmp/home DESKFLIP_DIR=/tmp/df XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=seatd SEATD_VTBOUND=0; mkdir -p -m 700 $XDG_RUNTIME_DIR $HOME $DESKFLIP_DIR
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
+seatd -u root >/tmp/seatd.log 2>&1 & sleep 1
 cat > /tmp/sway.conf <<'C'
 output HEADLESS-1 resolution 1280x720 position 0,0
 input * accel_profile flat
