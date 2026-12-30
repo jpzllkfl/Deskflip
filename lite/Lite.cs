@@ -11,7 +11,7 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16, SigningIn = 32, Video = 64; }
+    static class PcState { public const int Asleep = 1, Dark = 2, Locked = 4, CanUnlock = 8, Guarded = 16, SigningIn = 32, Video = 64, Tells = 512, Frames = 2048; }      // Frames: it puts its own title bar round another PC's window
 
     // What each system has to provide.
     interface IDesktop
@@ -21,6 +21,9 @@ namespace DeskFlip
         bool ClipChanged(); string GetText(); byte[] GetPng(); string[] GetFiles(); bool PutText(string s); bool PutPng(byte[] b); bool PutFiles(string[] f);
         void Say(string title, string detail); void Awake(); void Power(string what); void Open(string url); string Macs();
     }
+
+    // Other PCs' windows, shown here. Not every system can.
+    interface IViews { void OnBulk(Peer p, Msg t, BinaryReader r); void On(Peer p, Msg t, BinaryReader r); void Pick(); void Gone(Peer p); }
 
     static class Sh
     {
@@ -46,21 +49,25 @@ namespace DeskFlip
         public LiteEngine(Config c)
         {
             Cfg = c; x = Program.Desktop(); Program.Ready(c); mons = x.Monitors; if (x.Trouble != "") Log.Write(x.Trouble);
-            Net = new Network(c); Net.MakeHello = Hello; Net.Joined = Joined; Net.Left = delegate(Peer p) { Journal.Write(p.Name + " left"); x.LetGo(); lock (streams) foreach (Stream_ s in streams) if (s.To == p) s.Stop = true; }; Net.Received = delegate(Peer p, Msg t, BinaryReader r) { try { On(p, t, r); } catch (EndOfStreamException) { } }; Net.BulkReceived = OnBulk; Net.Problem = delegate(string s) { Say("DeskFlip", s); };
+            Net = new Network(c); Net.MakeHello = Hello; Net.Joined = Joined; Net.Left = delegate(Peer p) { Journal.Write(p.Name + " left"); x.LetGo(); if (views != null) views.Gone(p); lock (streams) foreach (Stream_ s in streams) if (s.To == p) s.Stop = true; }; Net.Received = delegate(Peer p, Msg t, BinaryReader r) { try { On(p, t, r); } catch (EndOfStreamException) { } }; Net.BulkReceived = OnBulk; Net.Problem = delegate(string s) { Say("DeskFlip", s); };
             Trust.Ask = delegate(Peer p) { Say(p.Name + " wants to connect", "Run: deskflip allow \"" + p.Name + "\"   Both PCs should show " + Trust.CompareWith(p)); if (Ask != null) Ask(p); }; Trust.Notice = Say;
         }
         void Say(string t, string d) { Log.Write(t + ": " + d); x.Say(t, d); }
         Packet Hello() { Packet p = new Packet(Msg.Hello); p.W.Write(Cfg.Name); p.W.Write(Cfg.KeyboardHere); p.W.Write(Wire.Join(Cfg.Wires)); p.W.Write(Interlocked.Read(ref version)); p.W.Write(Cfg.Port); p.W.Write(Program.Version); p.W.Write(x.Macs()); return p; }
         public string Learn() { List<Wire> w = new List<Wire>(); foreach (Mon m in mons.List()) { int c = mons.GetInput(m); if (c <= 0 || m.Serial == "") continue; Wire q = new Wire(); q.Serial = m.Serial; q.Code = c; w.Add(q); } if (w.Count > 0) { Cfg.Wires = w; Cfg.Save(); foreach (Peer p in Net.All()) p.Send(Hello()); } List<string> s = w.ConvertAll<string>(delegate(Wire q) { return Inputs.Name(q.Code); }); return w.Count == 0 ? "No monitor answered. " + x.NoMonitors : "This PC is on " + string.Join(" and ", s.ToArray()) + "."; }
 
-        public void Start() { HostStart(); Net.Start(); Thread t = new Thread(Tick); t.IsBackground = true; t.Start(); Thread c = new Thread(ClipLoop); c.IsBackground = true; c.Start(); }
+        public static Func<LiteEngine, IViews> MakeViews; IViews views;
+        // Asks another PC to do something with a window: show it here, for one.
+        public void Ask_(Peer p, Msg m, Action<BinaryWriter> more) { Packet k = new Packet(m); if (more != null) more(k.W); p.Send(k); }
+        public void ClipTo(string pc) { SendClip(pc); }
+        public void Start() { if (MakeViews != null && Cfg.ShareWindows) try { views = MakeViews(this); if (views != null) state = PcState.Frames; } catch (Exception e) { Log.Write("Showing windows here: " + e.Message); } HostStart(); Net.Start(); Thread t = new Thread(Tick); t.IsBackground = true; t.Start(); Thread c = new Thread(ClipLoop); c.IsBackground = true; c.Start(); }
         void Tick()
         {
             int n = 0;
             while (true)
             {
                 Thread.Sleep(2000); n++;
-                try { Trust.Hours(DateTime.Now); Requests(); HostTick(); if (n % 10800 == 150) ThreadPool.QueueUserWorkItem(delegate { Freshen(); }); if (n % 2 == 0) { int st = x.Locked ? PcState.Locked : 0; if (st != state) { state = st; foreach (Peer p in Net.All()) SendState(p); } } } catch (Exception e) { Log.Write("Tick: " + e.Message); }
+                try { Trust.Hours(DateTime.Now); Requests(); HostTick(); if (n % 10800 == 150) ThreadPool.QueueUserWorkItem(delegate { Freshen(); }); if (n % 2 == 0) { int st = (x.Locked ? PcState.Locked : 0) | (views != null ? PcState.Frames : 0); if (st != state) { state = st; foreach (Peer p in Net.All()) SendState(p); } } } catch (Exception e) { Log.Write("Tick: " + e.Message); }
             }
         }
         // Six-hourly. Only where swapping the program doesn't cost it its permissions.
@@ -74,12 +81,13 @@ namespace DeskFlip
         {
             StringBuilder b = new StringBuilder(); foreach (Peer p in Net.All()) b.AppendLine("connected  " + p.Name + (p.KeyboardHere ? "  (keyboard)" : "")); foreach (Peer p in Trust.Waiting()) b.AppendLine("waiting    " + p.Name + "  " + (p.Id == "" ? "needs an update" : Trust.CompareWith(p))); foreach (Friend f in Cfg.Friends.Values) if (Net.Find(f.Name) == null) b.AppendLine("offline    " + f.Name); File.WriteAllText(Path.Combine(Config.Dir, "status.txt"), b.ToString());
             if (!File.Exists(Notes)) return; string[] l = File.ReadAllLines(Notes); File.Delete(Notes);
-            foreach (string s in l) { int i = s.IndexOf(' '); if (i < 1) continue; string c = s.Substring(0, i), a = s.Substring(i + 1).Trim(); if (c == "allow") foreach (Peer p in Trust.Waiting()) if (Same(p.Name, a)) Trust.Allow(p); if (c == "layout") Hot(a == "home" ? 0 : a.Length == 1 && a[0] >= '1' && a[0] <= '9' ? a[0] - '0' : -1); if (c == "remove") foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Cfg.Friends)) if (Same(f.Value.Name, a)) { Trust.Remove(f.Key, a); foreach (Peer p in Net.All()) if (p.Id == f.Key) p.Close(); } }
+            foreach (string s in l) { int i = s.IndexOf(' '); if (i < 1) continue; string c = s.Substring(0, i), a = s.Substring(i + 1).Trim(); if (c == "allow") foreach (Peer p in Trust.Waiting()) if (Same(p.Name, a)) Trust.Allow(p); if (c == "windows" && views != null) views.Pick(); if (c == "layout") Hot(a == "home" ? 0 : a.Length == 1 && a[0] >= '1' && a[0] <= '9' ? a[0] - '0' : -1); if (c == "remove") foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Cfg.Friends)) if (Same(f.Value.Name, a)) { Trust.Remove(f.Key, a); foreach (Peer p in Net.All()) if (p.Id == f.Key) p.Close(); } }
         }
 
         bool Near(Peer p) { foreach (Wire a in p.Wires) foreach (Wire b in Cfg.Wires) if (a.Serial == b.Serial && a.Serial != "") return true; return false; }
         void On(Peer p, Msg t, BinaryReader r)
         {
+            if (views != null && (t == Msg.WinHit || t == Msg.WinCursor)) { views.On(p, t, r); return; } if (t == Msg.Act && !Cfg.KeyboardHere && p.KeyboardHere) { if (r.ReadInt32() == 10 && views != null) views.Pick(); return; }
             bool may = Trust.Can(p, May.Control) && Near(p); if (may && HostOn(p, t, r)) return; if (LendOn(p, t, r)) return;
             switch (t)
             {
@@ -159,6 +167,7 @@ namespace DeskFlip
         readonly Dictionary<Peer, In> coming = new Dictionary<Peer, In>();
         void OnBulk(Peer p, Msg t, BinaryReader r)
         {
+            if (views != null && (t >= Msg.WinOpen && t <= Msg.WinClose || t == Msg.DeskList || t == Msg.DeskThumb)) { if (Trust.Can(p, May.Windows)) views.OnBulk(p, t, r); return; }
             if (t < Msg.ClipBegin || t > Msg.ClipEnd) return; int j = r.ReadInt32(); In i; lock (coming) coming.TryGetValue(p, out i);
             if (t == Msg.ClipBegin)
             {
@@ -190,12 +199,12 @@ namespace DeskFlip
         {
             string c = a.Length > 0 ? a[0] : "help"; Directory.CreateDirectory(Config.Dir); chmod(Config.Dir, 448); string rest = a.Length > 1 ? string.Join(" ", a, 1, a.Length - 1) : "";
             if (c == "setup") return Setup(rest); if (c == "status") { string f = Path.Combine(Config.Dir, "status.txt"); Console.Write(File.Exists(f) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds < 10 ? File.ReadAllText(f) : "DeskFlip isn't running. Start it with: " + StartIt + "\n"); return 0; }
-            if (c == "allow" || c == "remove" || c == "layout") { File.AppendAllText(LiteEngine.Notes, c + " " + rest + "\n"); Console.WriteLine("Asked."); return 0; }
-            if (c == "learn" || c == "run") { if (!Config.Exists) { Console.WriteLine("Run this first: deskflip setup"); return 1; } Config g = Config.Load(); chmod(Config.FilePath, 384); LiteEngine e = new LiteEngine(g); if (c == "learn") { Console.WriteLine(e.Learn()); return 0; } if (g.Wires.Count == 0) Log.Write(e.Learn()); e.Start(); Log.Write("Started " + Version + " as " + g.Name + " on " + OsName + ", inputs " + Wire.Join(g.Wires)); Thread.Sleep(Timeout.Infinite); }
+            if (c == "windows") rest = "now"; if (c == "allow" || c == "remove" || c == "layout" || c == "windows") { File.AppendAllText(LiteEngine.Notes, c + " " + rest + "\n"); Console.WriteLine("Asked."); return 0; }
+            if (c == "run") Program.Introduce(a); if (c == "learn" || c == "run") { if (!Config.Exists) { Console.WriteLine("Run this first: deskflip setup"); return 1; } Config g = Config.Load(); chmod(Config.FilePath, 384); LiteEngine e = new LiteEngine(g); if (c == "learn") { Console.WriteLine(e.Learn()); return 0; } if (g.Wires.Count == 0) Log.Write(e.Learn()); e.Start(); Log.Write("Started " + Version + " as " + g.Name + " on " + OsName + ", inputs " + Wire.Join(g.Wires)); Thread.Sleep(Timeout.Infinite); }
             if (c == "update") { try { if (Fresh.Now(Console.WriteLine)) { Console.WriteLine(Program.Restart()); } return 0; } catch (Exception e) { Console.WriteLine(e.Message); return 1; } }
             if (c == "settings") { Console.WriteLine(Config.FilePath + "\nChange it, then restart DeskFlip."); Desktop().Open(Config.FilePath); return 0; }
             if (c == "selftest") return SelfTest();
-            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip update        get the newest version\n  deskflip settings      open the settings file\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
+            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip windows       pick a window from another PC to show here\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip update        get the newest version\n  deskflip settings      open the settings file\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
         }
         static int Setup(string code)
         {

@@ -1,4 +1,4 @@
-/* Moves Plasma's pointer in the tests, where there's no mouse: nudge x y */
+/* Moves Plasma's pointer in the tests, where there's no mouse: nudge x y, then any of: click, menu, to x y, down, up, key code, hold code, let code */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,5 +12,16 @@ static const struct wl_registry_listener l = { add, gone };
 int main(int c, char **a)
 {
     struct wl_display *d = wl_display_connect(0); if (!d || c < 3) return 2; wl_registry_add_listener(wl_display_get_registry(d), &l, 0); wl_display_roundtrip(d); if (!in) { puts("no fake input here"); return 3; }
-    org_kde_kwin_fake_input_authenticate(in, "test", "test"); org_kde_kwin_fake_input_pointer_motion_absolute(in, wl_fixed_from_int(atoi(a[1])), wl_fixed_from_int(atoi(a[2]))); wl_display_roundtrip(d); usleep(200000); return 0;
+    org_kde_kwin_fake_input_authenticate(in, "test", "test"); org_kde_kwin_fake_input_pointer_motion_absolute(in, wl_fixed_from_int(atoi(a[1])), wl_fixed_from_int(atoi(a[2]))); wl_display_roundtrip(d); usleep(100000);
+    for (int i = 3; i < c; i++)
+    {
+        const char *w = a[i]; int n = i + 1 < c ? atoi(a[i + 1]) : 0;
+        if (!strcmp(w, "click") || !strcmp(w, "menu")) { uint32_t b = *w == 'c' ? 0x110 : 0x111; org_kde_kwin_fake_input_button(in, b, 1); wl_display_roundtrip(d); usleep(60000); org_kde_kwin_fake_input_button(in, b, 0); }
+        else if (!strcmp(w, "down")) org_kde_kwin_fake_input_button(in, 0x110, 1); else if (!strcmp(w, "up")) org_kde_kwin_fake_input_button(in, 0x110, 0);
+        else if (!strcmp(w, "to")) { org_kde_kwin_fake_input_pointer_motion_absolute(in, wl_fixed_from_int(n), wl_fixed_from_int(atoi(a[i + 2]))); i += 2; }
+        else if (!strcmp(w, "hold") || !strcmp(w, "let")) { org_kde_kwin_fake_input_keyboard_key(in, n, *w == 'h'); i++; }
+        else if (!strcmp(w, "key")) { org_kde_kwin_fake_input_keyboard_key(in, n, 1); wl_display_roundtrip(d); usleep(30000); org_kde_kwin_fake_input_keyboard_key(in, n, 0); i++; }
+        wl_display_roundtrip(d); usleep(40000);
+    }
+    usleep(100000); return 0;
 }

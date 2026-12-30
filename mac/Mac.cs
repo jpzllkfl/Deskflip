@@ -219,6 +219,7 @@ namespace DeskFlip
             public readonly List<string> L = new List<string>(); public bool Moved(Point a, Point b, bool h) { return false; } void Add(string s) { lock (L) L.Add(s); } public void Away(int x, int y) { Add("m " + x + " " + y); } public void Key(ushort v, ushort s, bool e, bool up) { Add("k " + v + " " + s + (e ? "e" : "") + (up ? " up" : " down")); } public void Button(uint f, uint d) { Add("b " + f); } public void Wheel(int by, bool a) { Add("w " + by); } public void Hot(int c) { Add("hot " + c); }
             public bool Has(string s) { lock (L) return L.Contains(s); } public override string ToString() { lock (L) return string.Join(", ", L.ToArray()); }
         }
+        static void Introduce(string[] a) { }
         const string OsName = "Mac", StartIt = "launchctl load -w ~/Library/LaunchAgents/deskflip.plist"; static IDesktop one; public static IScreens Shots() { return new MacShots(); } public const string Asset = "DeskFlip-mac.zip";
         // macOS ties its permissions to the exact program, so a new one has to be allowed again. That's for a person to start, not a timer.
         public const bool SwapsQuietly = false;

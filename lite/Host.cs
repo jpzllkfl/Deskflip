@@ -125,6 +125,7 @@ namespace DeskFlip
                     string s = null; if (code == 0) s = Cfg.Name; else if (code < 10) lock (Cfg.Scenes) Cfg.Scenes.TryGetValue(code, out s);
                     if (code == 11 || code == 12) { List<string> who = Desk(); string[] o; int i; lock (gate) { o = slots.ConvertAll<string>(delegate(Slot q) { return q.Owner; }).ToArray(); i = code == 11 ? 0 : o.Length - 1; } if (o.Length == 0 || who.Count < 2) return; o[i] = who[(who.FindIndex(delegate(string q) { return Same(q, o[i]); }) + 1) % who.Count]; s = string.Join(" | ", o); }
                     if (s != null) { string e = Apply(s); if (e != "ok") Say("DeskFlip", e); return; }
+                    if (code == 10 && away == null && views != null) { views.Pick(); return; }
                     Peer p = away; if (code >= 10 && p != null) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); }
                 }
                 catch (Exception e) { Log.Write("Shortcut: " + e.Message); }

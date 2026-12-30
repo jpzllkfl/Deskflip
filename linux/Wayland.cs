@@ -85,9 +85,9 @@ namespace DeskFlip
     // Where the pointer is. Only the desktop knows, and only some of them tell.
     static class Pointer
     {
-        static Point last; static int lastAt; static volatile bool told; static string hypr; static bool began; static readonly object gate = new object();
+        static Point last; static volatile bool told; static string hypr; static bool began; static readonly object gate = new object();
         public static bool Known { get { return told || hypr != null; } }
-        public static void Moved(Point p) { lock (gate) { last = p; lastAt = Environment.TickCount; } }
+        public static void Moved(Point p) { lock (gate) { last = p; } }
         public static Point? Where()
         {
             if (hypr != null) { string s = Hypr("cursorpos"); if (s != null) { string[] p = s.Split(','); int x, y; if (p.Length == 2 && int.TryParse(p[0].Trim(), out x) && int.TryParse(p[1].Trim(), out y)) return new Point(x, y); } }
@@ -98,69 +98,73 @@ namespace DeskFlip
         {
             lock (gate) { if (began) return; began = true; } string sig = Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE"), run = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR") ?? "/run/user/" + Kernel.getuid();
             if (!string.IsNullOrEmpty(sig)) foreach (string p in new string[] { run + "/hypr/" + sig + "/.socket.sock", "/tmp/hypr/" + sig + "/.socket.sock" }) if (File.Exists(p)) { hypr = p; return; }
-            if ((Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "").Contains("KDE")) { Thread t = new Thread(Plasma); t.IsBackground = true; t.Name = "plasma"; t.Start(); }
+            if (Plasma.Here) Plasma.Begin();
         }
-        // Plasma runs small scripts for its windows. This one reports the pointer: often near an edge, now and then elsewhere.
-        const string Script = "var lx=-9999,ly=-9999;function go(){var p=workspace.cursorPos,x=Math.round(p.x),y=Math.round(p.y),near=false,s=workspace.screens;for(var i=0;i<s.length;i++){var g=s[i].geometry;if(x<g.x||y<g.y||x>=g.x+g.width||y>=g.y+g.height)continue;near=x-g.x<4||y-g.y<4||g.x+g.width-x<5||g.y+g.height-y<5;}if(!near&&Math.abs(x-lx)+Math.abs(y-ly)<16)return;if(x==lx&&y==ly)return;lx=x;ly=y;callDBus('org.deskflip.Pointer','/','org.deskflip.Pointer','At',x+','+y);}workspace.cursorPosChanged.connect(go);go();";
-        static void Plasma()
-        {
-            for (int tries = 0; ; tries++)
-            {
-                try
-                {
-                    using (Bus b = new Bus())
-                    {
-                        if (!b.Own("org.deskflip.Pointer")) throw new IOException("another copy is listening already");
-                        string f = Path.Combine(Config.Dir, "pointer.js"); File.WriteAllText(f, Script); string call = "call --session --dest org.kde.KWin --object-path /Scripting --method org.kde.kwin.Scripting.", n;
-                        ThreadPool.QueueUserWorkItem(delegate
-                        {
-                            Sh.Try("gdbus", call + "unloadScript deskflip-pointer"); n = Sh.Try("gdbus", call + "loadScript \"" + f + "\" deskflip-pointer"); System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(n ?? "", "-?\\d+"); if (!m.Success || m.Value[0] == '-') { Log.Write("Plasma didn't take the pointer script: " + n); return; }
-                            if (Sh.Try("gdbus", "call --session --dest org.kde.KWin --object-path /Scripting/Script" + m.Value + " --method org.kde.kwin.Script.run") == null) Sh.Try("gdbus", "call --session --dest org.kde.KWin --object-path /" + m.Value + " --method org.kde.kwin.Script.run");
-                        });
-                        while (true) { string s = b.Next(); string[] p = s.Split(','); int x, y; if (p.Length == 2 && int.TryParse(p[0], out x) && int.TryParse(p[1], out y)) { if (!told) Log.Write("Plasma tells where the pointer is"); Moved(new Point(x, y)); told = true; } }
-                    }
-                }
-                catch (Exception e) { told = false; if (tries < 3) Log.Write("Pointer: " + e.Message); Thread.Sleep(tries < 5 ? 3000 : 30000); }
-            }
-        }
+        public static void Told(Point p) { if (!told) Log.Write("Plasma tells where the pointer is"); Moved(p); told = true; } public static void Lost() { told = false; }
     }
 
-    // Just enough of D-Bus to be called with a word.
+    // Just enough of D-Bus to be called with a word, and to call KWin.
     class Bus : IDisposable
     {
-        readonly int f; uint serial = 1;
+        readonly int f; uint serial = 1; readonly bool files;
         public Bus()
         {
             string a = Environment.GetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=/run/user/" + Kernel.getuid() + "/bus", path = null; foreach (string s in a.Split(';')[0].Replace("unix:", "").Split(',')) if (s.StartsWith("path=")) path = Uri.UnescapeDataString(s.Substring(5)); else if (s.StartsWith("abstract=")) path = "@" + Uri.UnescapeDataString(s.Substring(9));
             f = path == null ? -1 : Kernel.Local(path); if (f < 0) throw new IOException("no session bus"); StringBuilder hex = new StringBuilder(); foreach (char c in Kernel.getuid().ToString()) hex.Append(((int)c).ToString("x2")); Kernel.Send(f, Encoding.ASCII.GetBytes("\0AUTH EXTERNAL " + hex + "\r\n"));
-            string r = ""; byte[] b = new byte[1]; while (!r.EndsWith("\n")) { if ((int)Kernel.read(f, b, (IntPtr)1) != 1) throw new IOException("the session bus hung up"); r += (char)b[0]; } if (!r.StartsWith("OK")) throw new IOException("the session bus said " + r.Trim()); Kernel.Send(f, Encoding.ASCII.GetBytes("BEGIN\r\n"));
+            string r = ""; byte[] b = new byte[1]; while (!r.EndsWith("\n")) { if ((int)Kernel.read(f, b, (IntPtr)1) != 1) throw new IOException("the session bus hung up"); r += (char)b[0]; } if (!r.StartsWith("OK")) throw new IOException("the session bus said " + r.Trim()); Kernel.Send(f, Encoding.ASCII.GetBytes("NEGOTIATE_UNIX_FD\r\n")); r = ""; while (!r.EndsWith("\n")) { if ((int)Kernel.read(f, b, (IntPtr)1) != 1) throw new IOException("the session bus hung up"); r += (char)b[0]; } files = r.StartsWith("AGREE"); Kernel.Send(f, Encoding.ASCII.GetBytes("BEGIN\r\n"));
             Call("Hello", "", new byte[0]); Reply();
         }
-        class Out { public readonly MemoryStream M = new MemoryStream(); public void Pad(int n) { while (M.Length % n != 0) M.WriteByte(0); } public void U(uint v) { Pad(4); M.Write(BitConverter.GetBytes(v), 0, 4); } public void S(string s) { byte[] b = Encoding.UTF8.GetBytes(s); U((uint)b.Length); M.Write(b, 0, b.Length); M.WriteByte(0); } public void G(string s) { M.WriteByte((byte)s.Length); foreach (char c in s) M.WriteByte((byte)c); M.WriteByte(0); } }
-        void Message(byte type, byte[] body, Action<Out> fields)
+        public class Out { public void Options(params KeyValuePair<string, bool>[] o) { Pad(4); long at = M.Position; U(0); Pad(8); long from = M.Position; foreach (KeyValuePair<string, bool> k in o) { Pad(8); S(k.Key); G("b"); U(k.Value ? 1u : 0); } long end = M.Position; M.Position = at; M.Write(BitConverter.GetBytes((uint)(end - from)), 0, 4); M.Position = end; } public readonly MemoryStream M = new MemoryStream(); public void Pad(int n) { while (M.Length % n != 0) M.WriteByte(0); } public void U(uint v) { Pad(4); M.Write(BitConverter.GetBytes(v), 0, 4); } public void S(string s) { byte[] b = Encoding.UTF8.GetBytes(s); U((uint)b.Length); M.Write(b, 0, b.Length); M.WriteByte(0); } public void G(string s) { M.WriteByte((byte)s.Length); foreach (char c in s) M.WriteByte((byte)c); M.WriteByte(0); } }
+        void Message(byte type, byte[] body, Action<Out> fields, int give = -1)
         {
-            Out h = new Out(); h.M.Write(new byte[] { (byte)'l', type, 0, 1 }, 0, 4); h.U((uint)body.Length); h.U(serial++); h.U(0); fields(h); byte[] x = h.M.ToArray(); BitConverter.GetBytes((uint)(x.Length - 16)).CopyTo(x, 12); int pad = (8 - x.Length % 8) % 8; byte[] all = new byte[x.Length + pad + body.Length]; x.CopyTo(all, 0); body.CopyTo(all, x.Length + pad); if (!Kernel.Send(f, all)) throw new IOException("the session bus hung up");
+            Out h = new Out(); h.M.Write(new byte[] { (byte)'l', type, 0, 1 }, 0, 4); h.U((uint)body.Length); h.U(serial++); h.U(0); fields(h); byte[] x = h.M.ToArray(); BitConverter.GetBytes((uint)(x.Length - 16)).CopyTo(x, 12); int pad = (8 - x.Length % 8) % 8; byte[] all = new byte[x.Length + pad + body.Length]; x.CopyTo(all, 0); body.CopyTo(all, x.Length + pad); if (!(give >= 0 ? Give(all, give) : Kernel.Send(f, all))) throw new IOException("the session bus hung up");
         }
         static void Field(Out o, byte code, string sig, string v) { o.Pad(8); o.M.WriteByte(code); o.G(sig); if (sig == "g") o.G(v); else o.S(v); }
         void Call(string what, string sig, byte[] body) { Message(1, body, delegate(Out o) { Field(o, 1, "o", "/org/freedesktop/DBus"); Field(o, 2, "s", "org.freedesktop.DBus"); Field(o, 3, "s", what); Field(o, 6, "s", "org.freedesktop.DBus"); if (sig != "") Field(o, 8, "g", sig); }); }
         byte[] Take(int n) { byte[] b = new byte[n], c = new byte[n]; for (int i = 0; i < n;) { int k = (int)Kernel.read(f, c, (IntPtr)(n - i)); if (k <= 0) throw new IOException("the session bus hung up"); Buffer.BlockCopy(c, 0, b, i, k); i += k; } return b; }
-        byte kind, flags; uint their; string from; byte[] said;
+        byte kind, flags; uint their, reply; string from, member = "", error = ""; byte[] said;
         void Read()
         {
             byte[] h = Take(16); kind = h[1]; flags = h[2]; int body = (int)BitConverter.ToUInt32(h, 4), n = (int)BitConverter.ToUInt32(h, 12); their = BitConverter.ToUInt32(h, 8); from = ""; if (h[0] != 'l' || body < 0 || n < 0 || body > 1 << 20 || n > 1 << 20) throw new IOException("the session bus made no sense");
-            byte[] x = Take((n + 7) & ~7); for (int i = 0; i < n;) { i = (i + 7) & ~7; if (i + 4 > n) break; byte code = x[i]; int sl = x[i + 1]; string sig = Encoding.ASCII.GetString(x, i + 2, sl); i += 3 + sl; if (sig == "g") { i += x[i] + 2; continue; } i = (i + 3) & ~3; uint v = BitConverter.ToUInt32(x, i); i += 4; if (sig == "u") continue; if (code == 7) from = Encoding.UTF8.GetString(x, i, (int)v); i += (int)v + 1; } said = Take(body);
+            byte[] x = Take((n + 7) & ~7); for (int i = 0; i < n;) { i = (i + 7) & ~7; if (i + 4 > n) break; byte code = x[i]; int sl = x[i + 1]; string sig = Encoding.ASCII.GetString(x, i + 2, sl); i += 3 + sl; if (sig == "g") { i += x[i] + 2; continue; } i = (i + 3) & ~3; uint v = BitConverter.ToUInt32(x, i); i += 4; if (sig == "u") { if (code == 5) reply = v; continue; } if (code == 7) from = Encoding.UTF8.GetString(x, i, (int)v); else if (code == 3) member = Encoding.UTF8.GetString(x, i, (int)v); else if (code == 4) error = Encoding.UTF8.GetString(x, i, (int)v); i += (int)v + 1; } said = Take(body);
         }
         void Reply() { do Read(); while (kind != 2 && kind != 3); if (kind == 3) throw new IOException("the session bus refused"); }
         public bool Own(string name) { Out o = new Out(); o.S(name); o.U(4); Call("RequestName", "su", o.M.ToArray()); Reply(); return said.Length >= 4 && (BitConverter.ToUInt32(said, 0) == 1 || BitConverter.ToUInt32(said, 0) == 4); }
         // Waits to be called, and gives the word it was called with.
-        public string Next()
+        public string Next(out string what)
         {
             while (true)
             {
                 Read(); if (kind != 1) continue; uint n = their; string to = from; if ((flags & 1) == 0) Message(2, new byte[0], delegate(Out o) { Field(o, 6, "s", to); o.Pad(8); o.M.WriteByte(5); o.G("u"); o.U(n); });
-                if (said.Length >= 5) { int k = (int)BitConverter.ToUInt32(said, 0); if (k >= 0 && k <= said.Length - 5) return Encoding.UTF8.GetString(said, 4, k); }
+                if (said.Length >= 5) { int k = (int)BitConverter.ToUInt32(said, 0); what = member; if (k >= 0 && k <= said.Length - 5) return Encoding.UTF8.GetString(said, 4, k); }
             }
         }
+        // A file handed over with a message. It's closed here afterwards: the other side has its own.
+        [DllImport("libc", SetLastError = true)] static extern IntPtr sendmsg(int f, IntPtr m, int flags);
+        bool Give(byte[] b, int fd)
+        {
+            IntPtr d = Marshal.AllocHGlobal(b.Length), v = Marshal.AllocHGlobal(16), c = Marshal.AllocHGlobal(24), m = Marshal.AllocHGlobal(56); try
+            {
+                Marshal.Copy(b, 0, d, b.Length); Marshal.WriteIntPtr(v, 0, d); Marshal.WriteInt64(v, 8, b.Length); Marshal.WriteInt64(c, 0, 20); Marshal.WriteInt32(c, 8, 1); Marshal.WriteInt32(c, 12, 1); Marshal.WriteInt64(c, 16, 0); Marshal.WriteInt32(c, 16, fd);
+                for (int i = 0; i < 56; i += 8) Marshal.WriteInt64(m, i, 0); Marshal.WriteIntPtr(m, 16, v); Marshal.WriteInt64(m, 24, 1); Marshal.WriteIntPtr(m, 32, c); Marshal.WriteInt64(m, 40, 24); return (long)sendmsg(f, m, 0) == b.Length;
+            }
+            finally { Kernel.close(fd); Marshal.FreeHGlobal(d); Marshal.FreeHGlobal(v); Marshal.FreeHGlobal(c); Marshal.FreeHGlobal(m); }
+        }
+        public static byte[] Words(params string[] s) { Out o = new Out(); foreach (string x in s) o.S(x); return o.M.ToArray(); }
+        // Calls another program and waits for its answer.
+        public byte[] Ask(string who, string path, string face, string what, string sig, byte[] body, int fd)
+        {
+            if (fd >= 0 && !files) { Kernel.close(fd); throw new IOException("this session bus can't pass files"); } uint n = serial; Message(1, body, delegate(Out o) { Field(o, 1, "o", path); Field(o, 2, "s", face); Field(o, 3, "s", what); Field(o, 6, "s", who); if (sig != "") Field(o, 8, "g", sig); if (fd >= 0) { o.Pad(8); o.M.WriteByte(9); o.G("u"); o.U(1); } }, fd);
+            while (true) { Read(); if ((kind == 2 || kind == 3) && reply == n) break; } if (kind == 3) throw new InvalidOperationException_(error + (said.Length > 5 ? ": " + Encoding.UTF8.GetString(said, 4, Math.Min((int)BitConverter.ToUInt32(said, 0), said.Length - 5)) : "")); return said;
+        }
+        class InvalidOperationException_ : IOException { public InvalidOperationException_(string s) : base(s) { } }
+        // Names with a value each, as KWin describes a picture.
+        public static Dictionary<string, object> Map(byte[] b)
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>(); if (b.Length < 4) return d; int end = Math.Min(b.Length, 8 + (int)BitConverter.ToUInt32(b, 0)), i = 8;
+            while (i + 8 <= end) { i = (i + 7) & ~7; int n = (int)BitConverter.ToUInt32(b, i); string k = Encoding.UTF8.GetString(b, i + 4, n); i += 5 + n; int sl = b[i]; string g = Encoding.ASCII.GetString(b, i + 1, sl); i += 2 + sl; if (g == "s") { i = (i + 3) & ~3; n = (int)BitConverter.ToUInt32(b, i); d[k] = Encoding.UTF8.GetString(b, i + 4, n); i += 5 + n; } else if (g == "d") { i = (i + 7) & ~7; d[k] = BitConverter.ToDouble(b, i); i += 8; } else if (g == "u" || g == "i" || g == "b") { i = (i + 3) & ~3; d[k] = BitConverter.ToInt32(b, i); i += 4; } else break; } return d;
+        }
+        public static object Get(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) ? v : 0; }
         public void Dispose() { Kernel.close(f); }
     }
 
@@ -251,6 +255,7 @@ namespace DeskFlip
         static int bad; static void Is(bool ok, string s) { Console.WriteLine((ok ? "ok   " : "FAIL ") + s); if (!ok) bad++; }
         public static int Run()
         {
+            string pic = Environment.GetEnvironmentVariable("DESKFLIP_SHOOT"); if (!string.IsNullOrEmpty(pic)) { string[] q = pic.Split(' '); int w, h; uint[] m = Plasma.Shoot("CaptureArea", "iiuu", delegate(Bus.Out o) { o.U(0); o.U(0); o.U(uint.Parse(q[1])); o.U(uint.Parse(q[2])); }, false, out w, out h); if (m == null) { Console.WriteLine("no picture: " + Plasma.Refused); return 1; } using (Bitmap b = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppRgb)) { System.Drawing.Imaging.BitmapData d = b.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.WriteOnly, b.PixelFormat); int[] v = new int[m.Length]; Buffer.BlockCopy(m, 0, v, 0, m.Length * 4); System.Runtime.InteropServices.Marshal.Copy(v, 0, d.Scan0, v.Length); b.UnlockBits(d); b.Save(q[0]); } return 0; }
             IDesktop x = Program.Desktop(); Is(x.Input, "a keyboard and mouse of its own" + (x.Input ? "" : ": " + x.Trouble)); List<Mon> l = x.Monitors.List(); foreach (Mon m in l) Console.WriteLine("     monitor " + m.Bounds + " " + m.Serial); Is(l.Count > 0, "the monitors are listed"); if (bad > 0) return 1;
             string act = Environment.GetEnvironmentVariable("DESKFLIP_ACT"); if (string.IsNullOrEmpty(act)) { WaylandWatch q = new WaylandWatch(); Is(q.Start(new Ears()), "the real keyboards can be read"); Console.WriteLine(bad == 0 ? "Wayland works" : "FAIL"); return bad; }
             foreach (string s in act.Split(';'))
