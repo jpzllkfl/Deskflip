@@ -1,10 +1,10 @@
 #!/bin/bash
 # Two KDE PCs without any Windows: Beta picks a window that's open on Alpha, types in it, opens its menu, resizes it and puts it away.
 # Alpha's KWin runs inside sway, so what DeskFlip types there through the kernel really arrives. Beta's has no input devices; a helper plays the person.
-cd "$(dirname "$0")/.."; exe=$PWD/out/deskflip.exe; bad=0; ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }; T=/tmp/two; mkdir -p $T; chmod 777 $T; id tester >/dev/null 2>&1 || useradd -m tester; chmod 644 $exe; chmod 666 /dev/uinput
+cd "$(dirname "$0")/.."; exe=$PWD/out/deskflip.exe; bad=0; ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }; T=/tmp/two; mkdir -p $T; chmod 777 $T; id tester >/dev/null 2>&1 || useradd -m tester; chmod 644 $exe; chmod 666 /dev/uinput; chmod 666 /dev/dri/* 2>/dev/null; R=$(ls /dev/dri/renderD* 2>/dev/null | head -1)
 export LIBSEAT_BACKEND=seatd SEATD_VTBOUND=0; mkdir -m 755 -p $T/sway; pgrep seatd >/dev/null || (seatd -u root >/dev/null 2>&1 &); sleep 1
 printf 'output HEADLESS-1 resolution 1280x720 position 0,0\ninput * accel_profile flat\ndefault_border none\nfocus_follows_mouse no\nxwayland disable\nfor_window [app_id=".*"] fullscreen enable\n' > $T/sway.conf
-XDG_RUNTIME_DIR=$T/sway WLR_BACKENDS=headless,libinput WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c $T/sway.conf >$T/sway.log 2>&1 & for i in $(seq 40); do [ -S $T/sway/wayland-1 ] && break; sleep .25; done; chmod 777 $T/sway/wayland-1
+XDG_RUNTIME_DIR=$T/sway WLR_BACKENDS=headless,libinput WLR_RENDERER=gles2 WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_RENDER_DRM_DEVICE=$R WLR_LIBINPUT_NO_DEVICES=1 sway -c $T/sway.conf >$T/sway.log 2>&1 & for i in $(seq 40); do [ -S $T/sway/wayland-1 ] && break; sleep .25; done; chmod 777 $T/sway/wayland-1
 xml=/usr/share/plasma-wayland-protocols/fake-input.xml; wayland-scanner client-header $xml /tmp/fake-input.h && wayland-scanner private-code $xml /tmp/fake-input.c && gcc -I/tmp -o /tmp/nudge linux/test/nudge.c /tmp/fake-input.c -lwayland-client; chmod 755 /tmp/nudge
 echo 'first line' > $T/notes.txt; chmod 666 $T/notes.txt; code=TESTSTESTSTESTSTESTS
 cat > $T/in.sh <<C

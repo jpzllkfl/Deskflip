@@ -15,7 +15,7 @@ jobs:
       - name: Let programs add input devices
         run: |
           sudo apt-get update -q; sudo apt-get install -yq linux-modules-extra-$(uname -r) || true
-          sudo modprobe uinput; sudo modprobe evdev || true; ls -la /dev/uinput /dev/input | head
+          sudo modprobe uinput; sudo modprobe evdev || true; sudo modprobe vgem || true; sudo modprobe vkms || true; ls -la /dev/dri || true; ls -la /dev/uinput /dev/input | head
       - name: Test on Arch
         run: |
           docker run --rm -e QUICK=1 --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/deskflip" archlinux:latest bash -c '
