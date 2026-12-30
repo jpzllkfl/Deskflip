@@ -22,6 +22,7 @@ namespace DeskFlip
         [DllImport(X)] static extern int XMoveResizeWindow(IntPtr d, IntPtr w, int x, int y, uint cw, uint ch); [DllImport(X)] static extern int XResizeWindow(IntPtr d, IntPtr w, uint cw, uint ch); [DllImport(X)] static extern bool XTranslateCoordinates(IntPtr d, IntPtr a, IntPtr b, int x, int y, out int ox, out int oy, out IntPtr c); [DllImport(X)] static extern int XRaiseWindow(IntPtr d, IntPtr w); [DllImport(X)] static extern int XIconifyWindow(IntPtr d, IntPtr w, int s); [DllImport(X)] static extern int XSetInputFocus(IntPtr d, IntPtr w, int r, UIntPtr t);
         [DllImport(X)] static extern IntPtr XCreateGC(IntPtr d, IntPtr w, UIntPtr m, IntPtr v); [DllImport(X)] static extern int XFreeGC(IntPtr d, IntPtr g); [DllImport(X)] static extern int XSetForeground(IntPtr d, IntPtr g, UIntPtr c); [DllImport(X)] static extern int XFillRectangle(IntPtr d, IntPtr w, IntPtr g, int x, int y, uint cw, uint ch); [DllImport(X)] static extern IntPtr XCreateImage(IntPtr d, IntPtr v, uint depth, int fmt, int off, IntPtr data, uint w, uint h, int pad, int line); [DllImport(X)] static extern int XPutImage(IntPtr d, IntPtr w, IntPtr g, IntPtr i, int sx, int sy, int x, int y, uint cw, uint ch); [DllImport(X)] static extern int XFree(IntPtr p);
         [DllImport(X)] static extern int XkbSetDetectableAutoRepeat(IntPtr d, bool on, out bool ok); [DllImport(X)] static extern int XkbGetIndicatorState(IntPtr d, uint dev, out uint s); [DllImport(X)] static extern int XLookupString(IntPtr e, byte[] b, int n, out UIntPtr sym, IntPtr st); [DllImport(X)] static extern int XSendEvent(IntPtr d, IntPtr w, bool prop, IntPtr mask, IntPtr e); [DllImport(X)] static extern int XUngrabPointer(IntPtr d, UIntPtr t); [DllImport(X)] static extern IntPtr XCreateFontCursor(IntPtr d, uint s); [DllImport(X)] static extern int XDefineCursor(IntPtr d, IntPtr w, IntPtr c); [DllImport(X)] static extern int XChangeWindowAttributes(IntPtr d, IntPtr w, UIntPtr mask, IntPtr a);
+        [DllImport(X)] static extern IntPtr XResourceManagerString(IntPtr d);
         [StructLayout(LayoutKind.Sequential)] struct POLL { public int fd; public short ask, got; } [DllImport("libc")] static extern int poll([In, Out] POLL[] p, UIntPtr n, int ms); [DllImport("libc")] static extern int pipe(int[] f); delegate int OnErr(IntPtr d, IntPtr e); static OnErr keep; [DllImport(X)] static extern IntPtr XSetErrorHandler(OnErr h);
 
         readonly LiteEngine eng; readonly IntPtr d, root; readonly int[] wake = new int[2]; readonly Queue<Action> todo = new Queue<Action>(); readonly Dictionary<string, View> all = new Dictionary<string, View>(); readonly Dictionary<IntPtr, View> by = new Dictionary<IntPtr, View>(); readonly IntPtr closing, protocols; Picker picker;
@@ -87,7 +88,7 @@ namespace DeskFlip
         class View
         {
             readonly Views o; public readonly Peer From; public readonly long Id; readonly string key; public string Title = ""; public bool Popup, Whole; public View Up; public int W, H; public IntPtr Win; IntPtr gc; Pic pic, fit; int cw, ch, askAt; bool ask, asked, mapped, ended, framed; readonly object gate = new object();
-            Rectangle dirty; bool queued; int mx, my, movedAt; bool moved; readonly HashSet<int> keys = new HashSet<int>(); int buttons; bool locks = true; int hit = 1, hx, hy, leftAt; IntPtr cursor;
+            Rectangle dirty; bool queued; int mx, my, movedAt; bool moved; readonly HashSet<int> keys = new HashSet<int>(); int buttons; bool locks = true; int hit = 1, hx, hy, leftAt;
             public View(Views v, Peer p, long id, string k) { o = v; From = p; Id = id; key = k; Whole = id < 0; }
             void Send(Msg m, Action<BinaryWriter> more) { Packet p = new Packet(m); p.W.Write(Id); if (more != null) more(p.W); From.Send(p); }
             public void Begin()
@@ -208,13 +209,15 @@ namespace DeskFlip
             eng.Ask_(p, Msg.PutWin, delegate(BinaryWriter w) { w.Write(c.Id); w.Write(eng.Cfg.Name); w.Write(-1); w.Write(-1f); w.Write(-1f); w.Write(0f); w.Write(0f); });
         }
 
+        // How large this desktop draws things: 1.5 at 150%.
+        double Large() { string s = Marshal.PtrToStringAnsi(XResourceManagerString(d)) ?? ""; int i = s.IndexOf("Xft.dpi:"); double v; if (i < 0) return 1; string t = s.Substring(i + 8).Split('\n')[0].Trim(); return double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? Math.Max(1, Math.Min(3, v / 96)) : 1; }
         class Picker
         {
-            const int CW = 228, CH = 176, Gap = 16, Top = 78, Cols = 4; readonly Views o; public readonly IntPtr Win; readonly IntPtr gc; Pic pic; int w = Cols * (CW + Gap) + Gap + 8, h = 640, scroll, at, began = Environment.TickCount; string typed = ""; bool had;
+            const int CW = 228, CH = 176, Gap = 16, Top = 78, Cols = 4; readonly Views o; public readonly IntPtr Win; readonly IntPtr gc; Pic pic; int w = Cols * (CW + Gap) + Gap + 8, h = 640, scroll, at, began = Environment.TickCount; string typed = ""; bool had; double k = 1; int D(int v) { return (int)Math.Round(v * k); } int U(int v) { return (int)Math.Round(v / k); }
             static readonly Color[] tint = { Color.FromArgb(98, 164, 255), Color.FromArgb(178, 148, 255), Color.FromArgb(255, 170, 92), Color.FromArgb(110, 214, 160), Color.FromArgb(255, 132, 160) };
             public Picker(Views v)
             {
-                o = v; int s = XDefaultScreen(o.d), sw = XDisplayWidth(o.d, s), sh = XDisplayHeight(o.d, s); h = Math.Min(h, sh - 80); Win = XCreateSimpleWindow(o.d, o.root, (sw - w) / 2, (sh - h) / 3, (uint)w, (uint)h, 0, UIntPtr.Zero, (UIntPtr)0x131417); gc = XCreateGC(o.d, Win, UIntPtr.Zero, IntPtr.Zero); XSelectInput(o.d, Win, (IntPtr)(1 | 4 | 0x40 | 0x8000 | 0x20000 | 0x200000)); o.Style(Win, false, "NORMAL"); o.Named(Win, "DeskFlip"); XMapRaised(o.d, Win); o.Tell(Win, "_NET_ACTIVE_WINDOW", 2, 0, 0, 0, 0); Draw();
+                o = v; int s = XDefaultScreen(o.d), sw = XDisplayWidth(o.d, s), sh = XDisplayHeight(o.d, s); k = Math.Min(o.Large(), (sw - 40) / (double)w); h = Math.Min(h, U(sh) - 80); Win = XCreateSimpleWindow(o.d, o.root, (sw - D(w)) / 2, (sh - D(h)) / 3, (uint)D(w), (uint)D(h), 0, UIntPtr.Zero, (UIntPtr)0x131417); gc = XCreateGC(o.d, Win, UIntPtr.Zero, IntPtr.Zero); XSelectInput(o.d, Win, (IntPtr)(1 | 4 | 0x40 | 0x8000 | 0x20000 | 0x200000)); o.Style(Win, false, "NORMAL"); o.Named(Win, "DeskFlip"); XMapRaised(o.d, Win); o.Tell(Win, "_NET_ACTIVE_WINDOW", 2, 0, 0, 0, 0); Draw();
             }
             public void Drop(string pc) { lock (o.known) o.known.Remove(pc); Draw(); }
             public void End() { if (pic != null) pic.Free(); XFreeGC(o.d, gc); XDestroyWindow(o.d, Win); o.picker = null; }
@@ -223,14 +226,14 @@ namespace DeskFlip
             static GraphicsPath Round(Rectangle r, int q) { GraphicsPath p = new GraphicsPath(); p.AddArc(r.X, r.Y, q, q, 180, 90); p.AddArc(r.Right - q, r.Y, q, q, 270, 90); p.AddArc(r.Right - q, r.Bottom - q, q, q, 0, 90); p.AddArc(r.X, r.Bottom - q, q, q, 90, 90); p.CloseFigure(); return p; }
             public void Draw()
             {
-                if (pic == null || pic.W != w || pic.H != h) { if (pic != null) pic.Free(); pic = new Pic(o, w, h); } List<Card> l = Shown(); at = Math.Max(0, Math.Min(at, l.Count - 1)); List<string> pcs = new List<string>(); foreach (Peer p in o.eng.Net.All()) pcs.Add(p.Name); pcs.Sort(StringComparer.OrdinalIgnoreCase);
-                using (Bitmap b = new Bitmap(w, h, w * 4, PixelFormat.Format32bppRgb, pic.Mem)) using (Graphics g = Graphics.FromImage(b)) using (Font big = new Font("Sans", 14, GraphicsUnit.Pixel), bold = new Font("Sans", 13, FontStyle.Bold, GraphicsUnit.Pixel), small = new Font("Sans", 12, GraphicsUnit.Pixel)) using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap)) using (SolidBrush ink = new SolidBrush(Color.FromArgb(244, 245, 247)), dim = new SolidBrush(Color.FromArgb(152, 157, 168)), card = new SolidBrush(Color.FromArgb(27, 28, 33)), lit = new SolidBrush(Color.FromArgb(46, 48, 56)), hole = new SolidBrush(Color.FromArgb(16, 17, 20)))
+                if (pic == null || pic.W != D(w) || pic.H != D(h)) { if (pic != null) pic.Free(); pic = new Pic(o, D(w), D(h)); } List<Card> l = Shown(); at = Math.Max(0, Math.Min(at, l.Count - 1)); List<string> pcs = new List<string>(); foreach (Peer p in o.eng.Net.All()) pcs.Add(p.Name); pcs.Sort(StringComparer.OrdinalIgnoreCase);
+                using (Bitmap b = new Bitmap(pic.W, pic.H, pic.W * 4, PixelFormat.Format32bppRgb, pic.Mem)) using (Graphics g = Graphics.FromImage(b)) using (Font big = new Font("Sans", 14, GraphicsUnit.Pixel), bold = new Font("Sans", 13, FontStyle.Bold, GraphicsUnit.Pixel), small = new Font("Sans", 12, GraphicsUnit.Pixel)) using (StringFormat one = new StringFormat(StringFormatFlags.NoWrap)) using (SolidBrush ink = new SolidBrush(Color.FromArgb(244, 245, 247)), dim = new SolidBrush(Color.FromArgb(152, 157, 168)), card = new SolidBrush(Color.FromArgb(27, 28, 33)), lit = new SolidBrush(Color.FromArgb(46, 48, 56)), hole = new SolidBrush(Color.FromArgb(16, 17, 20)))
                 {
-                    one.Trimming = StringTrimming.EllipsisCharacter; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Color.FromArgb(19, 20, 23));
+                    one.Trimming = StringTrimming.EllipsisCharacter; g.SmoothingMode = SmoothingMode.AntiAlias; g.Clear(Color.FromArgb(19, 20, 23)); g.ScaleTransform((float)k, (float)k);
                     for (int i = 0; i < l.Count; i++)
                     {
                         Rectangle r = Spot(i); if (r.Bottom < Top - 10 || r.Y > h) continue; Card c = l[i]; using (GraphicsPath p = Round(r, 18)) g.FillPath(i == at ? lit : card, p); Rectangle q = new Rectangle(r.X + 10, r.Y + 10, r.Width - 20, r.Height - 56); g.FillRectangle(hole, q);
-                        if (c.Pic != null) { double k = Math.Min(q.Width / (double)c.Pic.Width, q.Height / (double)c.Pic.Height); int pw = (int)(c.Pic.Width * k), ph = (int)(c.Pic.Height * k); g.DrawImage(c.Pic, q.X + (q.Width - pw) / 2, q.Y + (q.Height - ph) / 2, pw, ph); } else { string s = c.Id < 0 ? "The whole screen" : c.Min ? "Minimized" : ""; SizeF z = g.MeasureString(s, small); g.DrawString(s, small, dim, q.X + (q.Width - z.Width) / 2, q.Y + (q.Height - z.Height) / 2); }
+                        if (c.Pic != null) { double f = Math.Min(q.Width / (double)c.Pic.Width, q.Height / (double)c.Pic.Height); int pw = (int)(c.Pic.Width * f), ph = (int)(c.Pic.Height * f); g.DrawImage(c.Pic, q.X + (q.Width - pw) / 2, q.Y + (q.Height - ph) / 2, pw, ph); } else { string s = c.Id < 0 ? "The whole screen" : c.Min ? "Minimized" : ""; SizeF z = g.MeasureString(s, small); g.DrawString(s, small, dim, q.X + (q.Width - z.Width) / 2, q.Y + (q.Height - z.Height) / 2); }
                         g.DrawString(c.Title, bold, ink, new RectangleF(r.X + 9, r.Bottom - 40, r.Width - 16, 18), one); using (SolidBrush t = new SolidBrush(tint[Math.Max(0, pcs.IndexOf(c.Pc)) % tint.Length])) g.FillEllipse(t, r.X + 12, r.Bottom - 17, 8, 8); View v = null; Peer peer = o.eng.Net.Find(c.Pc); if (peer != null) v = o.Get(Key(peer, c.Id)); g.DrawString(c.Pc + (v != null ? ", shown here" : ""), small, dim, r.X + 24, r.Bottom - 21);
                     }
                     g.FillRectangle(hole, 0, 0, w, Top - 14); g.DrawString(typed == "" ? "Type to find a window on another PC" : typed + "|", big, typed == "" ? dim : ink, 22, 14); g.DrawString("Click one to show it here. Esc closes this.", small, dim, 22, 38);
@@ -238,16 +241,16 @@ namespace DeskFlip
                 }
                 Show();
             }
-            void Show() { pic.Show(Win, gc, 0, 0, 0, 0, w, h); XFlush(o.d); }
+            void Show() { pic.Show(Win, gc, 0, 0, 0, 0, pic.W, pic.H); XFlush(o.d); }
             int Under(int x, int y) { if (y < Top - 14) return -1; int n = Shown().Count; for (int i = 0; i < n; i++) if (Spot(i).Contains(x, y)) return i; return -1; }
             void Choose(int i) { List<Card> l = Shown(); if (i < 0 || i >= l.Count) return; Card c = l[i]; End(); o.Bring(c); }
             void Move(int i) { int n = Shown().Count; at = Math.Max(0, Math.Min(n - 1, i)); Rectangle r = Spot(at); if (r.Bottom > h - 10) scroll += r.Bottom - h + 10; if (r.Y < Top) scroll -= Top - r.Y; scroll = Math.Max(0, scroll); Draw(); }
             public void Event(int type, IntPtr e)
             {
-                if (type == 12) { if (Marshal.ReadInt32(e, 56) == 0) Show(); return; } if (type == 22) { int nw = Marshal.ReadInt32(e, 56), nh = Marshal.ReadInt32(e, 60); if (nw == w && nh == h) return; w = nw; h = nh; Draw(); return; } if (type == 33) { End(); return; }
+                if (type == 12) { if (Marshal.ReadInt32(e, 56) == 0) Show(); return; } if (type == 22) { int nw = U(Marshal.ReadInt32(e, 56)), nh = U(Marshal.ReadInt32(e, 60)); if (nw == w && nh == h) return; w = nw; h = nh; Draw(); return; } if (type == 33) { End(); return; }
                 if (type == 9) { had = true; return; } if (type == 10) { int mode = Marshal.ReadInt32(e, 40); if (had && mode == 0) End(); return; }
-                if (type == 6) { int i = Under(Marshal.ReadInt32(e, 64), Marshal.ReadInt32(e, 68)); if (i >= 0 && i != at) { at = i; Draw(); } return; }
-                if (type == 4) { int b = Marshal.ReadInt32(e, 84); if (b == 1) Choose(Under(Marshal.ReadInt32(e, 64), Marshal.ReadInt32(e, 68))); else if (b == 4 || b == 5) { int rows = (Shown().Count + Cols - 1) / Cols, max = Math.Max(0, Top + rows * (CH + Gap) - h); scroll = Math.Max(0, Math.Min(max, scroll + (b == 5 ? 90 : -90))); Draw(); } return; }
+                if (type == 6) { int i = Under(U(Marshal.ReadInt32(e, 64)), U(Marshal.ReadInt32(e, 68))); if (i >= 0 && i != at) { at = i; Draw(); } return; }
+                if (type == 4) { int b = Marshal.ReadInt32(e, 84); if (b == 1) Choose(Under(U(Marshal.ReadInt32(e, 64)), U(Marshal.ReadInt32(e, 68)))); else if (b == 4 || b == 5) { int rows = (Shown().Count + Cols - 1) / Cols, max = Math.Max(0, Top + rows * (CH + Gap) - h); scroll = Math.Max(0, Math.Min(max, scroll + (b == 5 ? 90 : -90))); Draw(); } return; }
                 if (type != 2) return; byte[] t = new byte[32]; UIntPtr sym; int n = XLookupString(e, t, 32, out sym, IntPtr.Zero); ulong s = (ulong)sym;
                 if (s == 0xFF1B) { End(); return; } if (s == 0xFF0D || s == 0xFF8D) { Choose(at); return; } if (s == 0xFF51) { Move(at - 1); return; } if (s == 0xFF53) { Move(at + 1); return; } if (s == 0xFF52) { Move(at - Cols); return; } if (s == 0xFF54) { Move(at + Cols); return; }
                 if (s == 0xFF08) { if (typed != "") typed = typed.Substring(0, typed.Length - 1); at = scroll = 0; Draw(); return; } if (n > 0 && t[0] >= 32 && (Marshal.ReadInt32(e, 80) & 12) == 0) { typed += Encoding.UTF8.GetString(t, 0, n); at = scroll = 0; Draw(); }

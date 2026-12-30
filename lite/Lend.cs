@@ -14,7 +14,7 @@ namespace DeskFlip
     interface IScreens { string Cant { get; } List<Win> Windows(); Rectangle Where(long id); uint[] Shoot(long id, out int w, out int h); void Raise(long id); void Size(long id, int w, int h); void Close(long id); bool Bar(long id, int x, int y); }
 
     // More than that, where the system allows it: menus and dialogs that belong to a window, and pictures without its title bar.
-    interface IScreensPlus { List<long> Children(long id); Rectangle Where(long id, bool bare); uint[] Shoot(long id, bool bare, out int w, out int h); void Size(long id, int w, int h, bool bare); }
+    interface IScreensPlus { List<long> Children(long id); Rectangle Where(long id, bool bare); uint[] Shoot(long id, bool bare, out int w, out int h); void Size(long id, int w, int h, bool bare); double Zoom(long id); }
 
     static class Png
     {
@@ -35,6 +35,8 @@ namespace DeskFlip
     {
         const int TW = 64, TH = 32; public readonly long Id; public readonly Peer To; readonly LiteEngine eng; readonly IScreens s; public volatile bool Stop; readonly byte[] put; uint[] old = new uint[0]; int w, h; byte[] buf = new byte[0]; readonly Queue<int> sent = new Queue<int>(); int waiting; public volatile int Hot; public int Under; public bool Bare; public Stream_ Of;
         IScreensPlus Plus { get { return s as IScreensPlus; } }
+        // Dots in the picture for each step on that desktop: 1.5 on a screen scaled to 150%.
+        public double Zoom { get { return Plus != null ? Plus.Zoom(Id) : 1; } }
         public Rectangle Where() { return Plus != null && Id > 0 ? Plus.Where(Id, Bare && Of == null) : s.Where(Id); }
         public Stream_(LiteEngine e, IScreens x, Peer p, long id, byte[] where) { eng = e; s = x; To = p; Id = id; put = where; }
         public void Start() { Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "stream"; t.Start(); }
@@ -51,7 +53,7 @@ namespace DeskFlip
                     int nw, nh; uint[] cur = Plus != null && Id > 0 ? Plus.Shoot(Id, Bare && Of == null, out nw, out nh) : s.Shoot(Id, out nw, out nh); if (cur == null) { if (Id > 0 && s.Where(Id).IsEmpty) break; if (++missed > (Of != null ? 8 : 100) && title == null) break; Thread.Sleep(100); continue; } missed = 0;
                     if (title == null) { title = Title(); Send(Msg.WinOpen, delegate(BinaryWriter k) { k.Write(title); k.Write(Of != null); k.Write(Of != null ? Of.Id : 0L); k.Write(nw); k.Write(nh); k.Write(put); k.Write(false); k.Write(0); k.Write(0); k.Write(false); k.Write(""); k.Write(0); }); }
                     else if (++named % 60 == 0) { string t = Title(); if (t != title && t != "") { title = t; Send(Msg.WinTitle, delegate(BinaryWriter k) { k.Write(t); }); } }
-                    if (Of == null && Id > 0 && Plus != null) eng.Follow(this, Plus.Children(Id)); Rectangle now = new Rectangle(0, 0, nw, nh); if (Of != null) { Rectangle a = Where(), b = Of.Where(); now.X = a.X - b.X; now.Y = a.Y - b.Y; } if (now != placed) { placed = now; Send(Msg.WinPlace, delegate(BinaryWriter k) { k.Write(now.X); k.Write(now.Y); k.Write(nw); k.Write(nh); k.Write(false); }); }
+                    if (Of == null && Id > 0 && Plus != null) eng.Follow(this, Plus.Children(Id)); Rectangle now = new Rectangle(0, 0, nw, nh); if (Of != null) { Rectangle a = Where(), b = Of.Where(); double z = Of.Zoom; now.X = (int)Math.Round((a.X - b.X) * z); now.Y = (int)Math.Round((a.Y - b.Y) * z); } if (now != placed) { placed = now; Send(Msg.WinPlace, delegate(BinaryWriter k) { k.Write(now.X); k.Write(now.Y); k.Write(nw); k.Write(nh); k.Write(false); }); }
                     if (Changes(cur, nw, nh)) quiet = 0; else quiet++;
                     lock (sent) for (int i = 0; i < 100 && !Stop && waiting > (To.Tail ? 200000 : 4000000); i++) Monitor.Wait(sent, 20);
                     Thread.Sleep(unchecked(Environment.TickCount - Hot) < 1000 || quiet < 15 ? 15 : quiet < 60 ? 40 : 120);
@@ -121,11 +123,11 @@ namespace DeskFlip
             if (t == Msg.CloseWin) { if (touch && id > 0) shots.Close(id); return true; } if (t == Msg.RaiseWin) { if (id > 0) shots.Raise(id); return true; }
             Stream_ v = Of(p, id); if (v == null) return true; if (t == Msg.WinAck) { v.Ack(); return true; } v.Hot = Environment.TickCount; if (t == Msg.WinHome) { v.Stop = true; return true; } if (v.Of != null && (t == Msg.WinFocus || t == Msg.WinSize)) return true;
             if (t == Msg.WinFocus) { if (r.ReadBoolean()) { if (id > 0) shots.Raise(id); } else { x.LetGo(); SendClip(p.Name); } return true; } if (!touch) return true;
-            if (t == Msg.WinSize) { int w = r.ReadInt32(), h = r.ReadInt32(); if (id > 0 && w >= 40 && h >= 20 && w <= 8192 && h <= 8192) { IScreensPlus plus = shots as IScreensPlus; if (plus != null) plus.Size(id, w, h, v.Bare); else shots.Size(id, w, h); } return true; }
+            if (t == Msg.WinSize) { int w = r.ReadInt32(), h = r.ReadInt32(); if (id > 0 && w >= 40 && h >= 20 && w <= 8192 && h <= 8192) { IScreensPlus plus = shots as IScreensPlus; if (plus != null) plus.Size(id, (int)Math.Round(w / v.Zoom), (int)Math.Round(h / v.Zoom), v.Bare); else shots.Size(id, w, h); } return true; }
             if (t == Msg.WinWheel) { int d = r.ReadInt32(); x.Wheel(d, r.ReadBoolean()); return true; }
             if (t == Msg.WinKey) { ushort vk = r.ReadUInt16(), sc = r.ReadUInt16(); bool e = r.ReadBoolean(), up = r.ReadBoolean(); if (r.BaseStream.Position < r.BaseStream.Length) x.Locks(r.ReadByte()); x.Key(vk, sc, e, up); return true; }
-            if (t == Msg.WinMouse && !x.AnyButton) { long at0 = r.BaseStream.Position; int a = r.ReadInt32(), b = r.ReadInt32(); r.BaseStream.Position = at0; int c = id > 0 && shots.Bar(id, a, b) ? 2 : 1; if (c != v.Under) { v.Under = c; Packet n = new Packet(Msg.WinHit); n.W.Write(id); n.W.Write(a); n.W.Write(b); n.W.Write(c); p.Send(n); } }
-            if (t == Msg.WinMouse || t == Msg.WinButton || t == Msg.WinAsk) { int a = r.ReadInt32(), b = r.ReadInt32(); if (t == Msg.WinAsk) { Packet n = new Packet(Msg.WinHit); n.W.Write(id); n.W.Write(a); n.W.Write(b); n.W.Write(id > 0 && shots.Bar(id, a, b) ? 2 : 1); p.Send(n); return true; } Rectangle at = v.Where(); if (at.IsEmpty) return true; x.MoveTo(at.X + a, at.Y + b); if (t == Msg.WinButton) { uint f = r.ReadUInt32(); if (id > 0 && f == 2 && v.Of == null) shots.Raise(id); x.Button(f, r.ReadUInt32()); } return true; }
+            if (t == Msg.WinMouse && !x.AnyButton) { long at0 = r.BaseStream.Position; int a = r.ReadInt32(), b = r.ReadInt32(); r.BaseStream.Position = at0; int c = id > 0 && shots.Bar(id, (int)(a / v.Zoom), (int)(b / v.Zoom)) ? 2 : 1; if (c != v.Under) { v.Under = c; Packet n = new Packet(Msg.WinHit); n.W.Write(id); n.W.Write(a); n.W.Write(b); n.W.Write(c); p.Send(n); } }
+            if (t == Msg.WinMouse || t == Msg.WinButton || t == Msg.WinAsk) { int a = r.ReadInt32(), b = r.ReadInt32(); if (t == Msg.WinAsk) { Packet n = new Packet(Msg.WinHit); n.W.Write(id); n.W.Write(a); n.W.Write(b); n.W.Write(id > 0 && shots.Bar(id, (int)(a / v.Zoom), (int)(b / v.Zoom)) ? 2 : 1); p.Send(n); return true; } Rectangle at = v.Where(); if (at.IsEmpty) return true; x.MoveTo(at.X + (int)(a / v.Zoom), at.Y + (int)(b / v.Zoom)); if (t == Msg.WinButton) { uint f = r.ReadUInt32(); if (id > 0 && f == 2 && v.Of == null) shots.Raise(id); x.Button(f, r.ReadUInt32()); } return true; }
             return true;
         }
     }

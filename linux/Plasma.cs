@@ -93,18 +93,19 @@ workspace.cursorPosChanged.connect(at);var l=workspace.windowList();for(var i=0;
         [DllImport("libc", SetLastError = true)] static extern int pipe2(int[] f, int flags); [DllImport("libc")] static extern int fcntl(int f, int c, int v); static string refused = "";
         public static string Refused { get { return refused; } }
         // Without the frame a program has no title bar in its picture: the PC it's shown on puts its own round it.
-        public static uint[] Shoot(string what, string sig, Action<Bus.Out> which, bool bare, out int w, out int h)
+        public static uint[] Shoot(string what, string sig, Action<Bus.Out> which, bool bare, out int w, out int h) { double z; return Shoot(what, sig, which, bare, out w, out h, out z); }
+        public static uint[] Shoot(string what, string sig, Action<Bus.Out> which, bool bare, out int w, out int h, out double zoom)
         {
-            w = h = 0; int[] p = new int[2]; if (pipe2(p, 0x80000) != 0) return null; fcntl(p[1], 1031, 1 << 20); byte[] all = null; Exception bad = null; int rd = p[0];
+            zoom = 1; w = h = 0; int[] p = new int[2]; if (pipe2(p, 0x80000) != 0) return null; fcntl(p[1], 1031, 1 << 20); byte[] all = null; Exception bad = null; int rd = p[0];
             Thread t = new Thread(delegate() { try { MemoryStream m = new MemoryStream(1 << 20); byte[] b = new byte[1 << 20]; int n; while ((n = (int)Kernel.read(rd, b, (IntPtr)b.Length)) > 0) m.Write(b, 0, n); all = m.ToArray(); } catch (Exception e) { bad = e; } finally { Kernel.close(rd); } }); t.IsBackground = true; t.Start();
             Dictionary<string, object> r; try
             {
-                Bus.Out o = new Bus.Out(); which(o); o.Options(new KeyValuePair<string, bool>("include-decoration", !bare), new KeyValuePair<string, bool>("include-shadow", false), new KeyValuePair<string, bool>("include-cursor", false), new KeyValuePair<string, bool>("native-resolution", false)); o.U(0);
+                Bus.Out o = new Bus.Out(); which(o); o.Options(new KeyValuePair<string, bool>("include-decoration", !bare), new KeyValuePair<string, bool>("include-shadow", false), new KeyValuePair<string, bool>("include-cursor", false), new KeyValuePair<string, bool>("native-resolution", true)); o.U(0);
                 r = Bus.Map(Call("/org/kde/KWin/ScreenShot2", "org.kde.KWin.ScreenShot2", what, sig + "a{sv}h", o.M.ToArray(), p[1])); refused = "";
             }
             catch (IOException e) { t.Join(500); if (refused != e.Message) { refused = e.Message; Log.Write("KWin gives no picture: " + e.Message); } return null; }
             if (!t.Join(3000) || all == null || bad != null) return null; w = Convert.ToInt32(Bus.Get(r, "width")); h = Convert.ToInt32(Bus.Get(r, "height")); int row = Convert.ToInt32(Bus.Get(r, "stride")), fmt = Convert.ToInt32(Bus.Get(r, "format")); if (w < 1 || h < 1 || row < w * 4 || (long)row * h > all.Length) return null;
-            uint[] pic = new uint[w * h]; for (int y = 0; y < h; y++) Buffer.BlockCopy(all, y * row, pic, y * w * 4, w * 4); if (fmt >= 16 && fmt <= 18) for (int i = 0; i < pic.Length; i++) { uint v = pic[i]; pic[i] = v & 0xFF00FF00 | (v & 0xFF) << 16 | v >> 16 & 0xFF; } for (int i = 0; i < pic.Length; i++) pic[i] |= 0xFF000000; return pic;
+            object sc = Bus.Get(r, "scale"); if (sc != null) zoom = Convert.ToDouble(sc); if (!(zoom >= .5 && zoom <= 8)) zoom = 1; uint[] pic = new uint[w * h]; for (int y = 0; y < h; y++) Buffer.BlockCopy(all, y * row, pic, y * w * 4, w * 4); if (fmt >= 16 && fmt <= 18) for (int i = 0; i < pic.Length; i++) { uint v = pic[i]; pic[i] = v & 0xFF00FF00 | (v & 0xFF) << 16 | v >> 16 & 0xFF; } for (int i = 0; i < pic.Length; i++) pic[i] |= 0xFF000000; return pic;
         }
 
         // ---- being allowed to ask
@@ -138,14 +139,15 @@ workspace.cursorPosChanged.connect(at);var l=workspace.windowList();for(var i=0;
         public uint[] Shoot(long id, out int w, out int h) { return Shoot(id, false, out w, out h); }
         public uint[] Shoot(long id, bool bare, out int w, out int h)
         {
-            w = h = 0; if (id > 0) { Plasma.W q = Plasma.Of(id); if (q == null || q.Min) return null; return Plasma.Shoot("CaptureWindow", "s", delegate(Bus.Out o) { o.S(q.Id); }, bare, out w, out h); }
-            Rectangle r = Where(id); if (r.IsEmpty) return null; return Plasma.Shoot("CaptureArea", "iiuu", delegate(Bus.Out o) { o.U((uint)r.X); o.U((uint)r.Y); o.U((uint)r.Width); o.U((uint)r.Height); }, false, out w, out h);
+            w = h = 0; if (id > 0) { Plasma.W q = Plasma.Of(id); if (q == null || q.Min) return null; double z; uint[] pic = Plasma.Shoot("CaptureWindow", "s", delegate(Bus.Out o) { o.S(q.Id); }, bare, out w, out h, out z); if (pic != null) lock (zoom) zoom[id] = z; return pic; }
+            Rectangle r = Where(id); if (r.IsEmpty) return null; double k; uint[] all = Plasma.Shoot("CaptureArea", "iiuu", delegate(Bus.Out o) { o.U((uint)r.X); o.U((uint)r.Y); o.U((uint)r.Width); o.U((uint)r.Height); }, false, out w, out h, out k); if (all != null) lock (zoom) zoom[id] = w / (double)r.Width; return all;
         }
         public void Raise(long id) { Plasma.W w = Plasma.Of(id); if (w == null || w.Id == Plasma.Active && !w.Min) return; Plasma.Do(w, "w.minimized=false;workspace.activeWindow=w;"); }
         public void Size(long id, int w, int h) { Size(id, w, h, false); }
         public void Size(long id, int w, int h, bool bare) { Plasma.Do(Plasma.Of(id), "try{w.setMaximize(false,false);}catch(e){}var f=w.frameGeometry,c=w.clientGeometry;w.frameGeometry={x:f.x,y:f.y,width:" + w + (bare ? "+f.width-c.width" : "") + ",height:" + h + (bare ? "+f.height-c.height" : "") + "};"); }
         public void Close(long id) { Plasma.Do(Plasma.Of(id), "w.closeWindow();"); }
         public bool Bar(long id, int x, int y) { Plasma.W w = Plasma.Of(id); return w != null && y < w.Client.Y - w.Frame.Y && x < w.Frame.Width - 130; }
+        readonly Dictionary<long, double> zoom = new Dictionary<long, double>(); public double Zoom(long id) { double z; lock (zoom) return zoom.TryGetValue(id, out z) ? z : 1; }
         public List<long> Children(long id) { Plasma.W w = Plasma.Of(id); return w == null ? new List<long>() : Plasma.Children(w); }
     }
 }
