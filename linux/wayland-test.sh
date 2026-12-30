@@ -24,7 +24,8 @@ kwin_wayland --virtual --socket kde-0 --width 1280 --height 720 --output-count 2
 for i in $(seq 60); do [ -S $XDG_RUNTIME_DIR/kde-0 ] && break; sleep .25; done; sleep 3; export WAYLAND_DISPLAY=kde-0
 kscreen-doctor -j 2>&1 | tr -d ' \n' | grep -oE '"(connected|enabled|name|pos|scale|size|rotation)":("[^"]*"|[^,{]*|{[^}]*})' | tr '\n' ' ' | cut -c1-500; echo
 (sleep 6; /tmp/nudge 400 300; sleep .4; /tmp/nudge 0 200) &
-DESKFLIP_ACT="edge;clip" mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; exit $r
+DESKFLIP_ACT="edge;clip" timeout 60 mono $1 selftest; r=$?; tail -5 $DESKFLIP_DIR/deskflip.log; [ $r = 0 ] || tail -15 /tmp/kwin.log; kill %1; exit $r
 C
-dbus-run-session bash /tmp/kde.sh $exe; ok "Plasma" "[ $? = 0 ]"
+useradd -m tester 2>/dev/null; mkdir -m 700 /tmp/rt /tmp/dfk; chown tester /tmp/rt /tmp/dfk; chmod 666 /dev/uinput; chmod 644 $exe; rm -f /tmp/kwin.log
+timeout -s KILL 90 su tester -c "XDG_RUNTIME_DIR=/tmp/rt DESKFLIP_DIR=/tmp/dfk XDG_SESSION_TYPE=wayland dbus-run-session bash /tmp/kde.sh $exe"; ok "Plasma" "[ $? = 0 ]"
 pkill sway; [ $bad = 0 ] && echo "Wayland passed" || { echo FAILED; tail -15 /tmp/sway.log; exit 1; }

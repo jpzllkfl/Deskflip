@@ -20,7 +20,4 @@ jobs:
         run: |
           docker run --rm --privileged --net=host -v /dev:/dev -v /run/udev:/run/udev:ro -v "$PWD:/deskflip" archlinux:latest bash -c '
             pacman -Syu --noconfirm --needed mono sway seatd wev wl-clipboard kwin kscreen xorg-xrandr glib2 dbus procps-ng ttf-dejavu gcc pkgconf wayland plasma-wayland-protocols mesa >/tmp/pac.log 2>&1 || { tail -20 /tmp/pac.log; exit 1; }
-            pacman -S --noconfirm --needed gdb >/dev/null 2>&1; useradd -m t; mkdir -m 700 /tmp/rt; chown t /tmp/rt
-            t() { echo "=== $1"; shift; su t -c "export XDG_RUNTIME_DIR=/tmp/rt XDG_CURRENT_DESKTOP=KDE; $* timeout -s KILL 8 dbus-run-session kwin_wayland --virtual --no-lockscreen --socket k1 2>&1 | tail -6"; }
-            t plain ""; t soft "LIBGL_ALWAYS_SOFTWARE=1"; t Q "KWIN_COMPOSE=Q"; t noseat "LIBSEAT_BACKEND=noop XDG_SESSION_TYPE=wayland"
-            echo "=== gdb"; su t -c "export XDG_RUNTIME_DIR=/tmp/rt; timeout -s KILL 25 dbus-run-session gdb -batch -ex run -ex bt --args kwin_wayland --virtual --no-lockscreen --socket k2 2>&1 | grep -v \"^\\[New\\|^Download\" | tail -30"'
+            pacman -Q kwin sway mono libinput; cd /deskflip && ./linux/build.sh && ./linux/wayland-test.sh'
