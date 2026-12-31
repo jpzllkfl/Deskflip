@@ -45,7 +45,7 @@ namespace DeskFlip
         {
             Text = "DeskFlip signing"; entry.BorderStyle = BorderStyle.None; entry.BackColor = Theme.Panel; entry.ForeColor = Theme.Text; entry.Font = F(16); entry.CharacterCasing = CharacterCasing.Upper; entry.Location = new Point((int)(50 * K), (int)(212 * K)); entry.Width = (int)(520 * K); entry.Visible = false; Controls.Add(entry); Look();
         }
-        void Bg(Action a) { if (busy) return; busy = true; Invalidate(); ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch (Exception e) { note = e.Message; } busy = false; try { BeginInvoke((Action)Invalidate); } catch { } }); }
+        void Bg(Action a) { if (busy) return; busy = true; Invalidate(); Later.Do(delegate { try { a(); } catch (Exception e) { note = e.Message; } busy = false; try { BeginInvoke((Action)Invalidate); } catch { } }); }
         void Look() { if (Signing.HasKey) Bg(delegate { rel = null; List<Updater.Release> l = Updater.Releases(); foreach (Updater.Release r in l) if (rel == null || r.Version > rel.Version) rel = r; note = ""; }); }
         protected override void Paint_()
         {

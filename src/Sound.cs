@@ -40,7 +40,7 @@ namespace DeskFlip
         void Quieten()
         {
             bool want; lock (gate) { hush.RemoveWhere(delegate(string k) { return !listeners.ContainsKey(k); }); want = hush.Count > 0; if (want == silenced) return; silenced = want; }
-            ThreadPool.QueueUserWorkItem(delegate { try { if (want) { if (Speakers(true) == true) lock (gate) silenced = false; } else Speakers(false); } catch (Exception e) { Log.Write("Speakers: " + e.Message); } });      // muted already? then leave it that way later
+            Later.Do(delegate { try { if (want) { if (Speakers(true) == true) lock (gate) silenced = false; } else Speakers(false); } catch (Exception e) { Log.Write("Speakers: " + e.Message); } });      // muted already? then leave it that way later
         }
         public void Gone(Peer p) { try { GoneFrom(p); } finally { Quieten(); } }
         void GoneFrom(Peer p) { lock (gate) { listeners.Remove(p.Id); Player x; if (players.TryGetValue(p.Id, out x)) { x.Stop(); players.Remove(p.Id); } if (players.TryGetValue("mic " + p.Id, out x)) { x.Stop(); players.Remove("mic " + p.Id); } } }
@@ -169,7 +169,7 @@ namespace DeskFlip
         {
             if (!eng.Trust.Can(p, May.Control)) return; short[] s = Unpack(r); if (s == null) return; string key = "mic " + p.Id; Player x;
             lock (gate) if (!players.TryGetValue(key, out x)) { if (!HasCable) { if (unchecked(Environment.TickCount - told) > 20000 || told == 0) { told = Environment.TickCount; eng.Tell1(p, eng.Cfg.Name + " needs a virtual audio cable", "Install VB-CABLE on it, then pick CABLE Output as the microphone in Teams."); } return; } players[key] = x = new Player(p.Name, Cable);
-                ThreadPool.QueueUserWorkItem(delegate
+                Later.Do(delegate
                 {
                     try
                     {

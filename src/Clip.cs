@@ -14,7 +14,7 @@ namespace DeskFlip
     class ClipShare
     {
         const int Part = 1 << 19;
-        readonly Engine eng; readonly Control ui; readonly Config cfg;
+        readonly Engine eng; readonly Board ui; readonly Config cfg;
         readonly Dictionary<string, object> laneLocks = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);      // one transfer at a time to each PC
         object Lane(string pc) { lock (laneLocks) { object o; if (!laneLocks.TryGetValue(pc, out o)) laneLocks[pc] = o = new object(); return o; } }
         int job;
@@ -24,13 +24,21 @@ namespace DeskFlip
         public void SendFiles(Peer p, string[] files, string token)
         {
             Data d = new Data(); d.Files = files; d.Token = token;
-            ThreadPool.QueueUserWorkItem(delegate { lock (Lane(p.Name)) try { Send(p, d, Interlocked.Increment(ref carry)); } catch (Exception e) { Log.Write("Files to " + p.Name + ": " + e.Message); eng.Hud("Those files didn't make it", e.Message, true); } });
+            Later.Do(delegate { lock (Lane(p.Name)) try { Send(p, d, Interlocked.Increment(ref carry)); } catch (Exception e) { Log.Write("Files to " + p.Name + ": " + e.Message); eng.Hud("Those files didn't make it", e.Message, true); } });
         }
         int carry = 1 << 30;
 
         class Data { public string Token = "", Id = ""; public string Text, Html, Rtf; public byte[] Png; public string[] Files; }
 
-        public ClipShare(Engine e, Control c) { eng = e; ui = c; cfg = e.Cfg; ThreadPool.QueueUserWorkItem(delegate { Clean(); }); }
+        // The clipboard belongs to whichever program copied last, and asking for a big picture or a busy spreadsheet can take a while. On a thread
+        // of its own, only the clipboard waits for that, and never the windows on screen.
+        class Board : Control { public Action Copied; public Board() { CreateHandle(); } protected override void WndProc(ref Message m) { if (m.Msg == 0x31D && Copied != null) try { Copied(); } catch (Exception e) { Log.Write("Clipboard: " + e.Message); } base.WndProc(ref m); } }
+        static Board Own()
+        {
+            Board b = null; System.Threading.ManualResetEvent up = new System.Threading.ManualResetEvent(false); Thread t = new Thread(delegate() { b = new Board(); up.Set(); Application.Run(); }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Name = "clipboard"; t.Start(); up.WaitOne(); return b;
+        }
+
+        public ClipShare(Engine e) { eng = e; ui = Own(); cfg = e.Cfg; Later.Do(delegate { Clean(); }); }
 
         static void Clean()
         {
@@ -68,14 +76,14 @@ namespace DeskFlip
         readonly Dictionary<string, string> has = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, KeyValuePair<string, int>> waiting = new Dictionary<string, KeyValuePair<string, int>>(StringComparer.OrdinalIgnoreCase);
 
-        public void Listen() { try { AddClipboardFormatListener(ui.Handle); } catch { } }
+        public void Listen() { ui.Copied = OnCopied; try { ui.BeginInvoke((Action)delegate { AddClipboardFormatListener(ui.Handle); }); } catch { } }
         // Something was copied. Send it along now, so it's there before anyone thinks of pasting.
         int copies;
         public void OnCopied()
         {
-            if (!Look()) return; int n = Interlocked.Increment(ref copies); if (cfg.History) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(90); if (n == copies) try { ui.BeginInvoke((Action)NoteOwn); } catch { } }); if (!cfg.ShareClipboard) return;
+            if (!Look()) return; int n = Interlocked.Increment(ref copies); if (cfg.History) Later.Do(delegate { Thread.Sleep(90); if (n == copies) try { ui.BeginInvoke((Action)NoteOwn); } catch { } }); if (!cfg.ShareClipboard) return;
             // Programs often put a copy together in several goes.
-            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(80); if (n != copies) return; foreach (Peer p in eng.Net.All()) if (eng.InUse(p)) Give(p.Name, true); });
+            Later.Do(delegate { Thread.Sleep(80); if (n != copies) return; foreach (Peer p in eng.Net.All()) if (eng.InUse(p)) Give(p.Name, true); });
         }
         // ---- what's been copied lately, for the history window
 
@@ -127,12 +135,12 @@ namespace DeskFlip
                     if (d == null || early && d.Files != null || d.Files != null && !eng.Trust.Can(who, May.Files)) { Done(to); return; }
                     if (early && (d.Png != null ? d.Png.Length : 0) + ((d.Text ?? "").Length + (d.Html ?? "").Length + (d.Rtf ?? "").Length) * 2L > 6 << 20) return;
                     lock (gate) { has[to] = now; waiting[to] = new KeyValuePair<string, int>(now, Environment.TickCount); }
-                    ThreadPool.QueueUserWorkItem(delegate { lock (Lane(to)) { if (d.Id != id) { Done(to); return; } try { Send(eng.Net.Find(to), d, Interlocked.Increment(ref job)); } catch (Exception e) { Log.Write("Clipboard to " + to + ": " + e.Message); lock (gate) has.Remove(to); if (go < 2) Again(to, false, go); else Done(to); } } });
+                    Later.Do(delegate { lock (Lane(to)) { if (d.Id != id) { Done(to); return; } try { Send(eng.Net.Find(to), d, Interlocked.Increment(ref job)); } catch (Exception e) { Log.Write("Clipboard to " + to + ": " + e.Message); lock (gate) has.Remove(to); if (go < 2) Again(to, false, go); else Done(to); } } });
                 });
             }
             catch { }
         }
-        void Again(string to, bool early, int go) { ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(150); Give(to, early, go + 1); }); }
+        void Again(string to, bool early, int go) { Later.Do(delegate { Thread.Sleep(150); Give(to, early, go + 1); }); }
         void Done(string to) { lock (gate) waiting.Remove(to); }
         // The other PC says whether it has it.
         public void Got(Peer p, string what, bool ok) { lock (gate) { KeyValuePair<string, int> w; if (waiting.TryGetValue(p.Name, out w) && (w.Key == what || w.Key == "")) waiting.Remove(p.Name); if (ok) return; string h; if (has.TryGetValue(p.Name, out h) && h == what) has.Remove(p.Name); } }

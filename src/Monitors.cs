@@ -33,7 +33,9 @@ namespace DeskFlip
     class DdcMonitors : IMonitorControl
     {
         const byte InputSelect = 0x60;
-        static readonly object ddcLock = new object();
+        // One conversation at a time with each monitor, but different monitors at once.
+        static readonly Dictionary<IntPtr, object> lines = new Dictionary<IntPtr, object>();
+        static object Line(IntPtr h) { lock (lines) { object o; if (!lines.TryGetValue(h, out o)) { if (lines.Count > 64) lines.Clear(); lines[h] = o = new object(); } return o; } }
 
         public List<Mon> List()
         {
@@ -90,9 +92,9 @@ namespace DeskFlip
         }
 
         delegate bool PhysicalFn(IntPtr h);
-        static bool WithPhysical(Mon m, PhysicalFn fn)
+        static bool WithPhysical(Mon m, PhysicalFn fn, bool switching = false)
         {
-            lock (ddcLock)
+            lock (Line(m.Handle))
             {
                 uint n;
                 if (!Native.GetNumberOfPhysicalMonitorsFromHMONITOR(m.Handle, out n) || n == 0) return false;
@@ -103,7 +105,7 @@ namespace DeskFlip
                 {
                     for (int t = 0; t < 3 && !ok; t++)
                     {
-                        if (t > 0) Thread.Sleep(60);
+                        if (t > 0) { if (!switching && Engine.Urgent > 0) break; Thread.Sleep(50); }
                         ok = fn(p.hPhysicalMonitor);
                     }
                     Native.DestroyPhysicalMonitor(p.hPhysicalMonitor);
@@ -127,7 +129,7 @@ namespace DeskFlip
 
         public bool SetInput(Mon m, int code)
         {
-            return WithPhysical(m, delegate(IntPtr h) { return Native.SetVCPFeature(h, InputSelect, (uint)code); });
+            return WithPhysical(m, delegate(IntPtr h) { return Native.SetVCPFeature(h, InputSelect, (uint)code); }, true);
         }
 
         public bool Get(Mon m, byte what, out int now, out int max)

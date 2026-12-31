@@ -133,8 +133,11 @@ namespace DeskFlip
                 RefreshLayout();
                 Log.Write("Windows now sees " + layout.Rects.Length + " monitor(s)");
                 if (Same(focus, Cfg.Name)) PlaceCursor(-1, 0, 0);
-                if (sceneTick != 0 && unchecked(Environment.TickCount - sceneTick) < 6000 && layout.OwnAny)
-                    Hud(sceneLabel, Same(focus, Cfg.Name) ? "Keyboard is here" : "Keyboard is on " + focus, false);
+                // Once more for a screen that was still dark the first time, when the last of them is back.
+                if (hudDue && sceneTick != 0 && unchecked(Environment.TickCount - sceneTick) < 6000 && layout.MyRects().Length > 0)
+                {
+                    long v = version; hudDue = false; Timer t = null; t = new Timer(delegate { t.Dispose(); if (v == version && layout.OwnAny) Hud(sceneLabel, Same(focus, Cfg.Name) ? "Keyboard is here" : "Keyboard is on " + focus, false); }, null, 500, Timeout.Infinite);
+                }
             });
         }
         public void DisplaysChanged() { CheckDisplays(); }
@@ -267,13 +270,13 @@ namespace DeskFlip
                 if (Same(next, slots[slot].Owner)) continue;
                 string[] o = new string[slots.Count];
                 for (int j = 0; j < o.Length; j++) o[j] = j == slot ? next : slots[j].Owner;
-                Apply(string.Join(" | ", o)); return;
+                double rx, ry; bool on = PointerOn(slot, out rx, out ry); Apply(string.Join(" | ", o), on ? slot : -1); if (on) GoAlong(slot, rx, ry); return;
             }
             Tell("Nothing to switch to", "No other PC is connected.");
         }
 
         // Brings a PC to one monitor: by its own cable if it has one, otherwise by showing its screen there.
-        public void ShowPc(string pc, int slot)
+        public void ShowPc(string pc, int slot, bool come = false)
         {
             Portal there = Portals.ScreenAt(slot);
             if (IsFar(pc))
@@ -285,7 +288,7 @@ namespace DeskFlip
             }
             if (there != null) there.GoHome(false, 0, 0, new Put());
             string[] o = (string[])layout.Owners.Clone(); if (slot < 0 || slot >= o.Length || Same(o[slot], pc)) return;
-            o[slot] = pc; ApplyLayout(string.Join(" | ", o));
+            o[slot] = pc; double rx = .5, ry = .5; bool on = come && PointerOn(slot, out rx, out ry); ApplyLayout(string.Join(" | ", o), on ? slot : -1, rx, ry);
         }
 
         public List<string> PCs()
@@ -298,7 +301,21 @@ namespace DeskFlip
         Peer Host() { if (!Cfg.KeyboardHere) foreach (Peer p in Near()) if (p.KeyboardHere) return p; return null; }
         public void ApplyLayout(string spec)
         {
-            Post(delegate { Peer h = Host(); if (h != null) { Packet k = new Packet(Msg.Spec); k.W.Write(spec); h.Send(k); } else Apply(spec); });
+            ApplyLayout(spec, -1, 0, 0);
+        }
+        void ApplyLayout(string spec, int slot, double rx, double ry)
+        {
+            Post(delegate { Peer h = Host(); if (h != null) { Packet k = new Packet(Msg.Spec); k.W.Write(spec); if (slot >= 0) { k.W.Write(slot); k.W.Write(rx); k.W.Write(ry); } h.Send(k); } else { Apply(spec, slot); GoAlong(slot, rx, ry); } });
+        }
+        bool PointerOn(int slot, out double rx, out double ry)
+        {
+            rx = ry = .5; Layout l = layout; int i = l.RectOfSlot(slot); Native.POINT c; if (i < 0 || !Same(focus, Cfg.Name) || !Native.GetCursorPos(out c) || !l.Rects[i].Contains(c.X, c.Y)) return false;
+            rx = (c.X - l.Rects[i].X) / (double)l.Rects[i].Width; ry = (c.Y - l.Rects[i].Y) / (double)l.Rects[i].Height; return true;
+        }
+        // The screen under the pointer has just been given to another PC: the keyboard and mouse go with it, to the same spot.
+        void GoAlong(int slot, double rx, double ry)
+        {
+            if (slot < 0 || slot >= layout.Owners.Length) return; string to = layout.Owners[slot]; if (!Same(to, focus)) return; FocusEverywhere(to, slot, rx, ry);
         }
         public void SaveScene(int n, string spec)
         {
@@ -357,7 +374,7 @@ namespace DeskFlip
             return r;
         }
 
-        void Apply(string spec)
+        void Apply(string spec, int with = -1)
         {
             string[] who = spec.Split('|');
             for (int i = 0; i < who.Length; i++) who[i] = Config.CleanName(who[i]);
@@ -397,7 +414,7 @@ namespace DeskFlip
             }
 
             // Keep the keyboard where it is if that PC is still on screen.
-            string f = who.Length > 1 && Array.Exists(who, delegate(string x) { return Same(x, focus); }) ? focus : who[0];
+            string f = who.Length > 1 && Array.Exists(who, delegate(string x) { return Same(x, focus); }) ? focus : who[0]; if (with >= 0 && with < who.Length && who.Length > 1) f = who[with];
             if (!Same(f, Cfg.Name) && Net.Find(f) == null) f = Cfg.Name;
 
             long v = Math.Max(version + 1, DateTime.UtcNow.Ticks);
@@ -421,6 +438,7 @@ namespace DeskFlip
         }
 
         void WritePlace(BinaryWriter w) { Rectangle[] p = Cfg.Place.Length == slots.Count ? Cfg.Place : new Rectangle[0]; w.Write(p.Length); foreach (Rectangle q in p) { w.Write(q.X); w.Write(q.Y); w.Write(q.Width); w.Write(q.Height); } }
+        bool hudDue;
         void OnScene(BinaryReader r)
         {
             long v = r.ReadInt64();
@@ -437,10 +455,13 @@ namespace DeskFlip
             }
             // How the monitors stand, for a PC that has never seen them all at once.
             if (r.BaseStream.Position < r.BaseStream.Length) { int m = r.ReadInt32(); if (m == n) { Rectangle[] at = new Rectangle[n]; for (int i = 0; i < n; i++) at[i] = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()); if (Cfg.Place.Length != n) { Cfg.Place = at; Cfg.Save(); } } }
-            version = v; slots = next;
-            RefreshLayout();
+            // The monitors first: everything else can wait a few milliseconds. Pressing the same thing again means it didn't work, so then they all go.
+            bool[] turn = new bool[n]; bool some = false; for (int i = 0; i < n; i++) { Slot o = slots.Count == n ? slots[i] : null; turn[i] = o == null || !Same(o.Owner, next[i].Owner) || o.Serial != next[i].Serial; some |= turn[i]; }
+            if (!some) for (int i = 0; i < n; i++) turn[i] = true;
+            bool blind = !layout.OwnAny || layout.Rects.Length == 0; version = v; slots = next; sceneTick = Environment.TickCount; if (sceneTick == 0) sceneTick = 1;
+            SetScreens(v, next, turn); RefreshLayout(); hudDue = blind || layout.MyRects().Length == 0;
             if (PeersChanged != null) PeersChanged();
-            sceneTick = Environment.TickCount; sceneLabel = label;
+            sceneLabel = label;
             Log.Write("Scene: " + label + ", keyboard on " + f);
             if (layout.OwnAny)
             {
@@ -448,35 +469,59 @@ namespace DeskFlip
                 try { Native.SetThreadExecutionState(3); Injector.Nudge(); } catch { }
                 Hud(label, Same(f, Cfg.Name) ? "Keyboard is here" : "Keyboard is on " + f, false);
             }
-            ddc.Add(delegate { SetScreens(v, next, true); });
-            Timer check = null;
-            check = new Timer(delegate { ddc.Add(delegate { SetScreens(v, next, false); }); check.Dispose(); }, null, 2500, Timeout.Infinite);
             ChangeFocus(f, -1, 0, 0);
         }
 
-        // Every PC sends the same command: only one it's showing is sure to be heard by the monitor.
-        void SetScreens(long v, List<Slot> target, bool first)
+        // Every PC sends the same command: only one it's showing is sure to be heard by the monitor. Each monitor gets a thread of its own, so
+        // they all change at once, and nothing else that's asking a monitor something can hold a switch up.
+        void SetScreens(long v, List<Slot> target, bool[] turn)
         {
-            if (v != version) return;
-            if (first) Thread.Sleep(120);
-            List<Mon> mons = Monitors.List();
-            int[] at = Layout.MatchSlots(mons, target);
+            List<Mon> mons = Monitors.List(); int[] at = Layout.MatchSlots(mons, target);
             for (int i = 0; i < mons.Count; i++)
             {
-                if (at[i] < 0 || target[at[i]].Code == 0) continue;
-                int want = target[at[i]].Code, now = Monitors.GetInput(mons[i]);
-                if (now == want || (!first && now < 0)) continue;
-                bool ok = Monitors.SetInput(mons[i], want);
-                Log.Write("Monitor " + (at[i] + 1) + ": " + (now < 0 ? "no reading" : Inputs.Name(now)) + " -> " + Inputs.Name(want) + (ok ? "" : ", no reply"));
+                if (at[i] < 0 || target[at[i]].Code == 0) continue; Mon m = mons[i]; int slot = at[i], want = target[slot].Code; bool now = turn[slot];
+                Thread t = new Thread(delegate() { try { Turn(v, m, slot, want, now, sceneTick); } catch (Exception e) { Log.Write("Monitor " + (slot + 1) + ": " + e.Message); } }); t.IsBackground = true; t.Name = "monitor " + (slot + 1); t.Priority = ThreadPriority.AboveNormal; t.Start();
             }
         }
+        // Monitors that have named an input other than the one they were asked from. The rest always name the asker's, so there's no telling.
+        readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> honest = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
+        int Asked(Mon m)
+        {
+            int c = Monitors.GetInput(m); if (c <= 0 || m.Serial == "") return c;
+            foreach (Wire w in Cfg.Wires) if (w.Serial == m.Serial && w.Code != c) honest[m.Serial] = true; return c;
+        }
+        void Turn(long v, Mon m, int slot, int want, bool now, int began)
+        {
+            string name = "Monitor " + (slot + 1); int seen = -1;
+            if (!now) { seen = Asked(m); now = seen > 0 && seen != want; }
+            if (now && v == version)
+            {
+                // The newest press wins, also when several are waiting for the same monitor.
+                bool ok; Interlocked.Increment(ref Urgent); try { lock (turns[slot & 15]) { if (v != version) return; ok = Monitors.SetInput(m, want); } } finally { Interlocked.Decrement(ref Urgent); }
+                Log.Write(name + " -> " + Inputs.Name(want) + (ok ? " after " + unchecked(Environment.TickCount - began) + " ms" : ", no reply"));
+            }
+            // Did it go, and did it stay? Some jump straight back when the new input takes a moment to light up.
+            bool right = false; int again = 0;
+            foreach (int when in new int[] { 1000, 2500, 5000 })
+            {
+                while (unchecked(Environment.TickCount - began) < when) { Thread.Sleep(50); if (v != version) return; }
+                foreach (Mon x in Monitors.List()) if (x.Serial == m.Serial && (x.Serial != "" || x.Bounds == m.Bounds)) m = x;
+                seen = Asked(m); if (v != version) return; if (seen <= 0) continue; right = seen == want; if (right) continue; bool sure = honest.ContainsKey(m.Serial);
+                if (!sure && when != 2500) continue; again++; Monitors.SetInput(m, want); Log.Write(name + " still says " + Inputs.Name(seen) + ", so again: " + Inputs.Name(want));
+            }
+            if (again < 2 || right || !honest.ContainsKey(m.Serial)) return;
+            Thread.Sleep(1200); seen = Asked(m); if (v != version || seen <= 0 || seen == want) return;
+            Log.Write(name + " won't change"); Tell(name + " won't switch", "It's staying on " + Inputs.Name(seen) + ". Turn off automatic input switching in its own menu.");
+        }
+        readonly object[] turns = Array.ConvertAll(new int[16], delegate(int x) { return new object(); });
+        public static int Urgent;       // while a switch is on its way, anything else asking the monitors gives up its turn
 
         // ---- who has the keyboard
 
         void ChangeFocus(string f, int slot, double rx, double ry)
         {
             string old = focus;
-            focus = f; if (Same(f, Cfg.Name) && !Same(old, f) && old != "" && Glow != null) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(30); Glow(); });
+            focus = f; if (Same(f, Cfg.Name) && !Same(old, f) && old != "" && Glow != null) Later.Do(delegate { Thread.Sleep(30); Glow(); });
             crossing = false;
             if (Same(f, Cfg.Name))
             {
@@ -515,6 +560,7 @@ namespace DeskFlip
 
         void FocusEverywhere(string f, int slot, double rx, double ry)
         {
+            if (!Same(f, focus)) Log.Write("Keyboard and mouse to " + f);
             Packet p = new Packet(Msg.Focus);
             p.W.Write(f); p.W.Write(slot); p.W.Write(rx); p.W.Write(ry);
             foreach (Peer q in Near()) q.Send(p);
@@ -550,7 +596,7 @@ namespace DeskFlip
                 if (driver == null) { Injector.ForceLeftUp(); FocusEverywhere(to, slot, rx, ry); }
                 else { Packet p = new Packet(Msg.Cross); p.W.Write(to); p.W.Write(slot); p.W.Write(rx); p.W.Write(ry); driver.Send(p); }
                 if (portal != null) portal.GoHome(true, gx, gy, new Put());
-                else { Put put = new Put(); put.Slot = slot; ThreadPool.QueueUserWorkItem(delegate { Windows.Lend(h, to, put, true, gx, gy); }); }
+                else { Put put = new Put(); put.Slot = slot; Later.Do(delegate { Windows.Lend(h, to, put, true, gx, gy); }); }
             });
             return true;
         }
@@ -559,7 +605,7 @@ namespace DeskFlip
         // Picks up a window that has just arrived mid-drag. If the button was let go meanwhile, it simply lands.
         public void Grab(IntPtr window, Action place)
         {
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 for (int i = 0; i < 150 && !Same(focus, Cfg.Name); i++) Thread.Sleep(10);
                 Thread.Sleep(15);
@@ -747,7 +793,7 @@ namespace DeskFlip
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
                 case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
                 case Msg.WebUsed: if (Links != null) Links.Heard(p, r.ReadInt64()); return;
-                case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); ThreadPool.QueueUserWorkItem(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
+                case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); Later.Do(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
                 case Msg.Find: OnFind(p, r.ReadString()); return;
                 case Msg.Fetch: OnFetch(p, r.ReadString()); return;
                 case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel:
@@ -792,7 +838,7 @@ namespace DeskFlip
                 case Msg.Act: { int c = r.ReadInt32(); if (Cfg.KeyboardHere) Do(c); else if (p.KeyboardHere) DoHere(c); return; }
                 case Msg.Seen: { List<Wire> w = Wire.Parse(r.ReadString()); if (Cfg.KeyboardHere) Post(delegate { Seen(w); }); return; }
                 case Msg.Claim: if (Claimed != null) Claimed(); return;
-                case Msg.Spec: { string x = r.ReadString(); if (Cfg.KeyboardHere) Post(delegate { Apply(x); }); return; }
+                case Msg.Spec: { string x = r.ReadString(); int at = -1; double rx = 0, ry = 0; if (r.BaseStream.Length - r.BaseStream.Position >= 20) { at = r.ReadInt32(); rx = r.ReadDouble(); ry = r.ReadDouble(); } if (Cfg.KeyboardHere) Post(delegate { Apply(x, at); GoAlong(at, rx, ry); }); return; }
                 case Msg.SaveScene: { int n = r.ReadInt32(); string x = r.ReadString(); if (Cfg.KeyboardHere) SaveScene(n, x); return; }
                 case Msg.Scenes:
                 {
@@ -806,8 +852,8 @@ namespace DeskFlip
                 case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: if (Hands != null) Hands.OnMessage(p, t, r); return;
                 case Msg.WinHit: if (Portals != null) Portals.OnHit(p, r); return;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: if (Windows != null && Cfg.ShareWindows) Windows.Command(t, r); return;
-                case Msg.DeskAsk: { bool th = r.ReadBoolean(); if (Cfg.ShareWindows) ThreadPool.QueueUserWorkItem(delegate { try { Desk.SendTo(this, p, th); } catch (Exception x) { Log.Write("Desk view: " + x.Message); } }); return; }
-                case Msg.AppsAsk: if (Cfg.ShareWindows) ThreadPool.QueueUserWorkItem(delegate { try { Desk.SendApps(this, p); } catch (Exception x) { Log.Write("Apps: " + x.Message); } }); return;
+                case Msg.DeskAsk: { bool th = r.ReadBoolean(); if (Cfg.ShareWindows) Later.Do(delegate { try { Desk.SendTo(this, p, th); } catch (Exception x) { Log.Write("Desk view: " + x.Message); } }); return; }
+                case Msg.AppsAsk: if (Cfg.ShareWindows) Later.Do(delegate { try { Desk.SendApps(this, p); } catch (Exception x) { Log.Write("Apps: " + x.Message); } }); return;
                 case Msg.WinSize: case Msg.WinAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore:
                     if (Windows != null && Cfg.ShareWindows && Windows.Serves(p)) Windows.OnMessage(p, t, r);
                     return;
@@ -884,7 +930,7 @@ namespace DeskFlip
         void OnBulk(Peer p, Msg t, BinaryReader r)
         {
             if (t == Msg.FoundFiles) { OnFound(p, r); return; }
-            if (Gate) return;
+            if (Gate) return; if (t == Msg.Report) { OnReport(p, r); return; }
             if (t == Msg.FilesResume) { if (Clip != null) Clip.OnBulk(p, t, r); return; }
             if (t == Msg.Notice) { OnNotice(p, r); return; }
             if (t == Msg.Cam) { if (Webcam != null) Webcam.Heard(p, r); return; } if (t == Msg.CamWant) { if (Webcam != null) Webcam.Wanted(p); return; }

@@ -110,7 +110,7 @@ namespace DeskFlip
                     if (launches.Count > 0 && tick % 4 == 0) CatchLaunched();
                     if (eng.Cfg.BringWindows && tick % 9 == 0) Rescue(l);
                     if (before != null && tick % 16 == 0) MindTheDesk();
-                    if (tick % 32 == 8) Remember(l);
+                    if (tick % 4 == 2) Remember(l, tick % 32 == 10);
                 }
                 catch (Exception e) { Log.Write("windows: " + e.Message); }
                 tick++;
@@ -141,7 +141,7 @@ namespace DeskFlip
             lock (gate) foreach (IntPtr h in new List<IntPtr>(pins.Keys)) { Peer p = eng.Net.Find(pins[h].To); if (p == null && !eng.CurrentLayout.Shows(pins[h].To) || p != null && !eng.IsNear(p)) { WindowStream w; if (streams.TryGetValue(h, out w)) { w.Stop(); streams.Remove(h); } pins.Remove(h); } }
             // Its screens have changed since: these places are for when they're back.
             if (Desk(eng.CurrentLayout) != beforeOn) { if (beforeOn != "") lock (desks) desks[beforeOn] = l; return; }
-            PutAllBack(l, false);
+            AtOnce(delegate { PutAllBack(l, false); });
         }
         int PutAllBack(List<Kept> l, bool carefully)
         {
@@ -245,7 +245,7 @@ namespace DeskFlip
             Rectangle b = Bounds(h); int at = l.IndexAt(Center(b).X, Center(b).Y); Put put = new Put(); put.Slot = s;
             if (at >= 0) { put.X = (Center(b).X - l.Rects[at].Left) / (float)l.Rects[at].Width; put.Y = (Center(b).Y - l.Rects[at].Top) / (float)l.Rects[at].Height; }
             string to = l.Owners[s];
-            ThreadPool.QueueUserWorkItem(delegate { Lend(h, to, put, false, 0, 0); });
+            Later.Do(delegate { Lend(h, to, put, false, 0, 0); });
             return "";
         }
 
@@ -369,7 +369,7 @@ namespace DeskFlip
                 {
                     if (s.Screen) { Forget(h); break; }
                     bool grab = r.ReadBoolean(); int gx = r.ReadInt32(), gy = r.ReadInt32(); Put put = Put.Read(r);
-                    if (!grab) { ThreadPool.QueueUserWorkItem(delegate { PutHere(h, put, true); }); break; }
+                    if (!grab) { Later.Do(delegate { PutHere(h, put, true); }); break; }
                     Forget(h);
                     eng.Grab(h, delegate
                     {
@@ -422,7 +422,7 @@ namespace DeskFlip
         {
             Action a = delegate { Hit(p, h, x, y, at); };
             lock (asks) { if (must) { asks.Enqueue(a); newest = null; } else newest = a; if (asking) return; asking = true; }
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 while (true)
                 {
@@ -525,7 +525,7 @@ namespace DeskFlip
             else if (t == Msg.PutWin)
             {
                 string to = r.ReadString(); Put put = Put.Read(r);
-                ThreadPool.QueueUserWorkItem(delegate
+                Later.Do(delegate
                 {
                     try { if (Layout.Same(to, eng.Cfg.Name)) PutHere(h, put, true); else Lend(h, to, put, false, 0, 0); }
                     catch (Exception e) { Log.Write("Move window: " + e.Message); }
@@ -562,7 +562,7 @@ namespace DeskFlip
                         Rectangle b = Bounds(h); if (b.Width < 120 || b.Height < 80) continue;      // splash screens and the like
                         launches.RemoveAt(i); foreach (Waiting o in launches) o.Before.Add(h);
                         IntPtr win = h; Waiting ww = w;
-                        ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(150); if (Layout.Same(ww.To, eng.Cfg.Name)) PutHere(win, ww.Put, true); else Lend(win, ww.To, ww.Put, false, 0, 0); });
+                        Later.Do(delegate { Thread.Sleep(150); if (Layout.Same(ww.To, eng.Cfg.Name)) PutHere(win, ww.Put, true); else Lend(win, ww.To, ww.Put, false, 0, 0); });
                         break;
                     }
                 }
@@ -590,7 +590,7 @@ namespace DeskFlip
                 return true;
             }, IntPtr.Zero);
             astray = now; lock (gate) lost.RemoveAll(delegate(IntPtr h) { return pins.ContainsKey(h); });
-            for (int i = lost.Count - 1; i >= 0; i--) MoveTo(lost[i], l, home);      // from the back to the front, so they overlap as they did
+            if (lost.Count > 0) AtOnce(delegate { for (int i = lost.Count - 1; i >= 0; i--) MoveTo(lost[i], l, home); });      // from the back to the front, so they overlap as they did
             if (lost.Count > 0) Log.Write("Brought " + lost.Count + (lost.Count == 1 ? " window" : " windows") + " over from a screen given away");
         }
         // A program's window, or one from another PC that's shown here.
@@ -635,7 +635,7 @@ namespace DeskFlip
         public void WatchPress()
         {
             if (Interlocked.Exchange(ref watching, 1) == 1) return;
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 try
                 {

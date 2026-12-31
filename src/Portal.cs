@@ -388,7 +388,7 @@ namespace DeskFlip
                     if (mem == IntPtr.Zero) return; bool changed = f != lastFit; lastFit = f; Rectangle v = Rectangle.Intersect(c, f);
                     if (f.Width == bw && f.Height == bh) { PaintRound(g, mem, bw, f, v); PaintSprite(g, c); return; }
                     if (vw == f.Width && vh == f.Height && view != IntPtr.Zero) { PaintRound(g, view, vw, f, v); PaintSprite(g, c); }
-                    else if (changed) System.Threading.ThreadPool.QueueUserWorkItem(delegate { Scale(Rectangle.Empty); try { BeginInvoke((Action)Invalidate); } catch { } }); return;
+                    else if (changed) Later.Do(delegate { Scale(Rectangle.Empty); try { BeginInvoke((Action)Invalidate); } catch { } }); return;
                 }
                 Rectangle pic = Rectangle.Intersect(c, new Rectangle(0, 0, bw, bh));
                 if (pic != c) using (SolidBrush b = new SolidBrush(Color.FromArgb(30, 31, 36))) { if (bw < ClientSize.Width) g.FillRectangle(b, bw, 0, ClientSize.Width - bw, ClientSize.Height); if (bh < ClientSize.Height) g.FillRectangle(b, 0, bh, ClientSize.Width, ClientSize.Height - bh); }
@@ -414,7 +414,7 @@ namespace DeskFlip
         void Hold()
         {
             lock (held) { if (holding || eng.Clip == null || !eng.Clip.Busy(From)) return; holding = true; }
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 for (int i = 0; i < 400 && !finishing && eng.Clip.Busy(From); i++) System.Threading.Thread.Sleep(12);
                 lock (held) { while (held.Count > 0) From.Send(held.Dequeue()); holding = false; }

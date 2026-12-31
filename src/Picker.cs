@@ -66,7 +66,7 @@ namespace DeskFlip
         protected override void Pick(Row r)
         {
             Copied c = (Copied)r.Tag; eng.Clip.PutBack(c); IntPtr b = Before; if (b == IntPtr.Zero) return; WindowShare.Raise(b, true);
-            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(180); Injector.Key(0xA2, 0x1D, false, false); Injector.Key(0x56, 0x2F, false, false); Thread.Sleep(30); Injector.Key(0x56, 0x2F, false, true); Injector.Key(0xA2, 0x1D, false, true); });
+            Later.Do(delegate { Thread.Sleep(180); Injector.Key(0xA2, 0x1D, false, false); Injector.Key(0x56, 0x2F, false, false); Thread.Sleep(30); Injector.Key(0x56, 0x2F, false, true); Injector.Key(0xA2, 0x1D, false, true); });
         }
     }
 
@@ -130,7 +130,7 @@ namespace DeskFlip
         public Action<string, string, List<Hit>> Found;
         void OnFind(Peer p, string q)
         {
-            if (!Cfg.ShareFiles) return; ThreadPool.QueueUserWorkItem(delegate
+            if (!Cfg.ShareFiles) return; Later.Do(delegate
             {
                 FileIndex.Refresh(true); if (q == "" || q.Length > 200) return; List<Hit> l = FileIndex.Search(q, 60); Packet k = new Packet(Msg.FoundFiles); k.W.Write(q); k.W.Write(l.Count); foreach (Hit h in l) { k.W.Write(h.Path); k.W.Write(h.Size); k.W.Write(h.At.Ticks); } try { Net.SendBulk(p, 1, k); } catch { }
             });

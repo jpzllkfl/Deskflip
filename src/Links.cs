@@ -94,7 +94,7 @@ namespace DeskFlip
         public bool Press(uint f, IntPtr root, Point_ at, bool hand)
         {
             if (f == 4 && ate) { ate = false; return true; } if (f != 2) return false;
-            ate = Holds(root, at) && (!hand || WindowStream.CursorId() == Hand_) && Take(root, at); if (!ate) ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return ate;
+            ate = Holds(root, at) && (!hand || WindowStream.CursorId() == Hand_) && Take(root, at); if (!ate) Later.Do(delegate { Pressed(root); }); return ate;
         }
         const int Hand_ = 32649;
         // Whether a click has to wait at all. Not for what's known not to be a link.
@@ -103,7 +103,7 @@ namespace DeskFlip
         {
             Place t = Target(root); if (t == null) return false; Peer p = null; bool here = Theme.Same(t.Pc, eng.Cfg.Name); if (!here && (p = eng.Net.Find(t.Pc)) == null) return false;
             Spot s = Seen(root, at.X, at.Y); string u = Look(at, s != null && s.Link ? 400 : 120); if (u == null) return false; lock (gate) t.At = Environment.TickCount; Log.Write("A link goes to the browser on " + t.Pc);
-            if (here) ThreadPool.QueueUserWorkItem(delegate { if (!Show(t.Win, u)) eng.OpenHere(u); }); else { Packet k = new Packet(Msg.Link); k.W.Write(u); k.W.Write(t.Win); p.Send(k); } return true;
+            if (here) Later.Do(delegate { if (!Show(t.Win, u)) eng.OpenHere(u); }); else { Packet k = new Packet(Msg.Link); k.W.Write(u); k.W.Write(t.Win); p.Send(k); } return true;
         }
 
         // The mouse is plugged in here. Its hook can't wait for an answer, so the click is held back, and given back if it wasn't a link.
@@ -112,16 +112,16 @@ namespace DeskFlip
         {
             Point_ at = new Point_(); at.X = x; at.Y = y; Native.POINT n; n.X = x; n.Y = y; IntPtr root = Native.GetAncestor(Native.WindowFromPoint(n), 2);
             lock (gate) if (phase == 1) return true;
-            if (WindowStream.CursorId() != Hand_ || !Holds(root, at)) { ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return false; }
+            if (WindowStream.CursorId() != Hand_ || !Holds(root, at)) { Later.Do(delegate { Pressed(root); }); return false; }
             lock (gate) { phase = 1; upCame = false; }
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 bool ok = false; try { ok = Take(root, at); } catch (Exception e) { Log.Write("Link: " + e.Message); }
                 if (!ok) Injector.Button(2, 0); bool up; lock (gate) { up = upCame; phase = up ? 0 : ok ? 2 : 3; } if (ok) return; if (up) { Thread.Sleep(20); Injector.Button(4, 0); } Pressed(root);
             });
             return true;
         }
-        public bool HookUp() { lock (gate) { if (phase == 0) return false; if (phase == 1) { upCame = true; return true; } if (phase == 3) ThreadPool.QueueUserWorkItem(delegate { Injector.Button(4, 0); }); phase = 0; return true; } }
+        public bool HookUp() { lock (gate) { if (phase == 0) return false; if (phase == 1) { upCame = true; return true; } if (phase == 3) Later.Do(delegate { Injector.Button(4, 0); }); phase = 0; return true; } }
 
         // ---- opening it in that window
 
@@ -137,7 +137,7 @@ namespace DeskFlip
         {
             foreach (System.Drawing.Rectangle m in WindowShare.Screens) if (win.Contains(m) && !m.IsEmpty && win.Width <= m.Width + 2 && win.Height <= m.Height + 2) return false;      // filling the screen, it has none
             bool yes = false; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount; Point_ at; at.X = p.X; at.Y = p.Y;
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 try
                 {
@@ -189,7 +189,7 @@ namespace DeskFlip
         static string Look(Point_ at, int wait)
         {
             string found = null; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount;
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 try { string u; Spot s = new Spot(); while (!Read(at, s, out u) && unchecked(Environment.TickCount - start) < wait) Thread.Sleep(20); found = u; }
                 catch (Exception x) { Log.Write("Link: " + x.Message); }

@@ -41,7 +41,7 @@ namespace DeskFlip
         public void Refresh(bool pictures)
         {
             foreach (Peer p in eng.Net.All()) { Packet k = new Packet(Msg.DeskAsk); k.W.Write(pictures); p.Send(k); }
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 try
                 {
@@ -60,7 +60,7 @@ namespace DeskFlip
         public void LoadApps()
         {
             foreach (Peer p in eng.Net.All()) { bool have; lock (gate) have = apps.ContainsKey(p.Name); if (!have) p.Send(new Packet(Msg.AppsAsk)); }
-            ThreadPool.QueueUserWorkItem(delegate { try { List<App> l = Apps.All(); foreach (App a in l) a.Pc = eng.Cfg.Name; lock (gate) apps[eng.Cfg.Name] = l; Fire(); } catch (Exception e) { Log.Write("Apps: " + e.Message); } });
+            Later.Do(delegate { try { List<App> l = Apps.All(); foreach (App a in l) a.Pc = eng.Cfg.Name; lock (gate) apps[eng.Cfg.Name] = l; Fire(); } catch (Exception e) { Log.Write("Apps: " + e.Message); } });
         }
 
         // Windows from other PCs that are open on this one.
@@ -188,7 +188,7 @@ namespace DeskFlip
             IntPtr h = eng.Placed != IntPtr.Zero ? eng.Placed : before; eng.Placed = before = IntPtr.Zero;
             if (h != IntPtr.Zero && h != Handle && Native.IsWindow(h) && Native.IsWindowVisible(h) && !Native.IsIconic(h)) WindowShare.Raise(h, true);
         }
-        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (Visible && !Dragging) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(250); try { BeginInvoke((Action)delegate { IntPtr f = Native.GetForegroundWindow(); if (!Visible || Dragging || f == Handle) return; if (eng.Portals.Of(f) != null || f == IntPtr.Zero) Activate(); else { left = true; Hide(); } }); } catch { } }); }
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (Visible && !Dragging) Later.Do(delegate { Thread.Sleep(250); try { BeginInvoke((Action)delegate { IntPtr f = Native.GetForegroundWindow(); if (!Visible || Dragging || f == Handle) return; if (eng.Portals.Of(f) != null || f == IntPtr.Zero) Activate(); else { left = true; Hide(); } }); } catch { } }); }
 
         // ---- pictures, kept at the size they're drawn
 
@@ -299,7 +299,7 @@ namespace DeskFlip
             DeskWin w = it.Win; RectangleF c = R(r.Right - 34, r.Y + 8, 26, 26); int st = Click_("x" + it.Key, c, delegate { eng.Command(w.Pc, Msg.CloseWin, delegate(BinaryWriter b) { b.Write(w.Id); }); Soon(); });
             Box(c, st > 0 ? Theme.Danger : Theme.Back, 8); Glyph("x", c.X + 6, c.Y + 6, 14, Theme.Text);
         }
-        void Soon() { for (int i = 1; i <= 3; i++) { int ms = i * 350; ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(ms); if (Visible) desk.Refresh(ms > 900); }); } }
+        void Soon() { for (int i = 1; i <= 3; i++) { int ms = i * 350; Later.Do(delegate { Thread.Sleep(ms); if (Visible) desk.Refresh(ms > 900); }); } }
 
         static bool Has(string s, string[] words) { foreach (string w in words) if (s.IndexOf(w, StringComparison.OrdinalIgnoreCase) < 0) return false; return true; }
 

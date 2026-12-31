@@ -37,7 +37,7 @@ namespace DeskFlip
         void Loop()
         {
             TcpListener l = listener;
-            while (on) { TcpClient c; try { c = l.AcceptTcpClient(); } catch { if (!on) return; Thread.Sleep(500); continue; } if (Interlocked.Increment(ref busy) > 16) { Interlocked.Decrement(ref busy); c.Close(); continue; } ThreadPool.QueueUserWorkItem(delegate { try { using (c) Serve(c); } catch { } finally { Interlocked.Decrement(ref busy); } }); }
+            while (on) { TcpClient c; try { c = l.AcceptTcpClient(); } catch { if (!on) return; Thread.Sleep(500); continue; } if (Interlocked.Increment(ref busy) > 16) { Interlocked.Decrement(ref busy); c.Close(); continue; } Later.Do(delegate { try { using (c) Serve(c); } catch { } finally { Interlocked.Decrement(ref busy); } }); }
         }
 
         // Home, or your own tailnet. Never the open internet, even if a router lets it through.

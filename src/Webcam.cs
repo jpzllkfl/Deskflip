@@ -173,7 +173,7 @@ namespace DeskFlip
                     if (!Stage.Supported) { Cant(p, eng.Cfg.Name + " can't add a camera", "That needs Windows 11 on it."); return; } if (!Stage.Built) { Cant(p, eng.Cfg.Name + " can't add a camera", "This copy was built without that part. Use the one from GitHub."); return; }
 #endif
                     opening = true;
-                    ThreadPool.QueueUserWorkItem(delegate
+                    Later.Do(delegate
                     {
                         Stage s = null; string bad = null;
 #if !SIM
@@ -212,7 +212,7 @@ namespace DeskFlip
 #else
                 bool on = stage.Watched;
 #endif
-                if (on) { if (unchecked((uint)(Environment.TickCount - asked)) < 900) return; asked = Environment.TickCount; Peer p = from; ThreadPool.QueueUserWorkItem(delegate { try { eng.Net.SendBulk(p, 3, new Packet(Msg.CamWant)); } catch (IOException) { } }); }
+                if (on) { if (unchecked((uint)(Environment.TickCount - asked)) < 900) return; asked = Environment.TickCount; Peer p = from; Later.Do(delegate { try { eng.Net.SendBulk(p, 3, new Packet(Msg.CamWant)); } catch (IOException) { } }); }
                 else if (film != null) { film.End(); film = null; if (stage != null) stage.Blank(); }
             }
         }

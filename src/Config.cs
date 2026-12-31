@@ -10,6 +10,9 @@ namespace DeskFlip
 #if NETCOREAPP
     enum DataProtectionScope { CurrentUser, LocalMachine }
 #endif
+    // Work for another thread. If it fails, that piece of work is lost and noted, not the whole program.
+    static class Later { public static void Do(Action a) { System.Threading.ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch (Exception e) { Log.Write("Problem: " + e); } }); } }
+
     static class Log
     {
         static readonly object gate = new object();

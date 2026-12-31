@@ -104,10 +104,10 @@ namespace DeskFlip
         }
         string sig = "", told = "";
 
-        public void CheckAsync() { ThreadPool.QueueUserWorkItem(delegate { Check(true); }); }
+        public void CheckAsync() { Later.Do(delegate { Check(true); }); }
         // Every PC fetches it from GitHub for itself, so one PC can't pass another something odd.
-        public void InstallEverywhere() { foreach (Peer p in eng.Net.All()) p.Send(new Packet(Msg.Update)); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(400); Install(true); }); }
-        public void Asked() { ThreadPool.QueueUserWorkItem(delegate { if (Check(false)) Install(false); }); }
+        public void InstallEverywhere() { foreach (Peer p in eng.Net.All()) p.Send(new Packet(Msg.Update)); Later.Do(delegate { Thread.Sleep(400); Install(true); }); }
+        public void Asked() { Later.Do(delegate { if (Check(false)) Install(false); }); }
 
         void Install(bool asked)
         {

@@ -452,7 +452,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             if (!asking && (gearAt == 0 || unchecked(Environment.TickCount - gearAt) > 4000))
             {
                 asking = true;
-                ThreadPool.QueueUserWorkItem(delegate
+                Later.Do(delegate
                 {
                     List<string> a = new List<string>(), b = new List<string>(), c = new List<string>();
                     try { foreach (Sound.Item x in Sound.Devices(false)) if (!x.Name.StartsWith("CABLE")) a.Add(x.Name); foreach (Sound.Item x in Sound.Devices(true)) if (!x.Name.StartsWith("CABLE")) b.Add(x.Name); } catch (Exception e) { Log.Write("Sound devices: " + e.Message); }
@@ -485,7 +485,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
         void FlipUnlock()
         {
             if (unlockNote == "One moment...") return; bool off = Secure.Installed; unlockNote = "One moment...";
-            ThreadPool.QueueUserWorkItem(delegate { string e = ""; try { if (off) Secure.Disable(); else e = Secure.Enable(); } catch (Exception x) { e = x.Message; } unlockNote = e; if (e != "") Log.Write("Unlock: " + e); try { BeginInvoke((Action)Invalidate); } catch { } });
+            Later.Do(delegate { string e = ""; try { if (off) Secure.Disable(); else e = Secure.Enable(); } catch (Exception x) { e = x.Message; } unlockNote = e; if (e != "") Log.Write("Unlock: " + e); try { BeginInvoke((Action)Invalidate); } catch { } });
         }
         void Options(float y)
         {
@@ -509,7 +509,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             Switch_(R(a, y + h, w, h), "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, false, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; }, "auto_update");
             Updater u = tray.Updates; y += 114; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
             ButtonAt(u.Ready ? "Update every PC" : "Check for updates", b, y + 60, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready);
-            float fx = L, fy = H - 42; fx = LinkAt("Settings file", fx, fy, tray.OpenSettings); fx = LinkAt("Log", fx, fy, tray.OpenLog); fx = LinkAt("Show the tips again", fx, fy, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); fx = LinkAt("Restart", fx, fy, tray.Restart); LinkAt("Quit", fx, fy, tray.Quit);
+            float fx = L, fy = H - 42; fx = LinkAt("Settings file", fx, fy, tray.OpenSettings); fx = LinkAt("Report a problem", fx, fy, eng.Report); fx = LinkAt("Show the tips again", fx, fy, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); fx = LinkAt("Restart", fx, fy, tray.Restart); LinkAt("Quit", fx, fy, tray.Quit);
         }
 
         // ---- Controls: the things you'd reach for a button or a phone for
@@ -524,7 +524,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             for (int i = 0; i < 4; i++) { string a = act[i * 2]; bool ask = i > 0; Button(sureAll == a ? "Press again" : act[i * 2 + 1], R(L + i * (bw + 12), y, bw, 44), delegate { if (ask && sureAll != a) { sureAll = a; return; } sureAll = ""; eng.Run(a); }, sureAll == a, true, "all" + a); }
             y += 58; Label_("Quick tools", L, y); y += 28; bw = (PW - 24) / 3;
             Action<int, string, string, string, Action> tool = delegate(int i, string g, string t, string k, Action a) { RectangleF r = R(L + i * (bw + 12), y, bw, 62); int st = Click_("tool" + i, r, a, 12); Box(r, Glide("to" + i, Theme.Panel, Theme.Raised, st > 0), 12, Theme.Line); Glyph(g, r.X + 18, r.Y + 22, 18, Theme.Text); Text_(t, R(r.X + 50, r.Y + 10, bw - 60, 22), 14, Theme.Text, true); Text_(k, R(r.X + 50, r.Y + 31, bw - 60, 20), 12.5f, Theme.Muted); };
-            tool(0, "search", "Find a file", "Ctrl+Alt+F", delegate { Hide(); eng.ShowFind(); }); tool(1, "files", "Clipboard history", "Ctrl+Alt+V", delegate { Hide(); eng.ShowHistory(); }); tool(2, "screens", "Copy this screen", "Ctrl+Alt+S", delegate { Hide(); ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(350); eng.Do(Engine.Shot); }); });
+            tool(0, "search", "Find a file", "Ctrl+Alt+F", delegate { Hide(); eng.ShowFind(); }); tool(1, "files", "Clipboard history", "Ctrl+Alt+V", delegate { Hide(); eng.ShowHistory(); }); tool(2, "screens", "Copy this screen", "Ctrl+Alt+S", delegate { Hide(); Later.Do(delegate { Thread.Sleep(350); eng.Do(Engine.Shot); }); });
             y += 76; Label_("Your phone", L, y); y += 28; Phone ph = tray.Phone; Surface(R(L, y, PW, cfg.PhoneOn ? 180 : 58)); Switch_(R(L, y, PW, 58), "Phone remote", cfg.PhoneOn && !ph.On ? "Port " + Phone.Port + " is in use by another program" : "Switch screens, dim, lock and wake from your phone's browser", cfg.PhoneOn, true, delegate { cfg.PhoneOn = !cfg.PhoneOn; ph.Set(cfg.PhoneOn); }, "phone");
             if (cfg.PhoneOn) { Rule(L + 20, y + 58, PW - 20); Text_("Open " + address(ph) + " on your phone and type", R(L + 20, y + 64, 420, 30), 13.5f, Theme.Text); Text_(ph.Code.Substring(0, 3) + " " + ph.Code.Substring(3), R(L + PW - 220, y + 62, 200, 34), 23, Theme.Text, true, TextFormatFlags.Right | TextFormatFlags.VerticalCenter); int c; lock (cfg.Phones) c = cfg.Phones.Count; Text_(c == 0 ? "Same Wi-Fi, or Tailscale on both. It works once." : c + (c == 1 ? " phone" : " phones") + " connected", R(L + 20, y + 94, 400, 26), 13, Theme.Muted); float half = PW / 2; Switch_(R(L, y + 122, half, 58), "Let it watch this screen", "A card says when it does", cfg.PhoneSees, true, delegate { cfg.PhoneSees = !cfg.PhoneSees; }, "phone_sees"); Switch_(R(L + half, y + 122, half, 58), "Let it type and click", "Over Tailscale only", cfg.PhoneTypes, true, delegate { cfg.PhoneTypes = !cfg.PhoneTypes; }, "phone_types"); Rule(L + 20, y + 122, PW - 20); if (c > 0) LinkAt("Forget them", L + PW - 100, y + 93, delegate { lock (cfg.Phones) cfg.Phones.Clear(); cfg.Save(); }); }
         }
@@ -578,7 +578,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
         void Bg(Action a)
         {
             if (busy) return; busy = true; Invalidate();
-            ThreadPool.QueueUserWorkItem(delegate { try { a(); } catch (Exception e) { note = "Error: " + e.Message; Log.Write("Monitors: " + e); } busy = false; try { BeginInvoke((Action)Invalidate); } catch { } });
+            Later.Do(delegate { try { a(); } catch (Exception e) { note = "Error: " + e.Message; Log.Write("Monitors: " + e); } busy = false; try { BeginInvoke((Action)Invalidate); } catch { } });
         }
         void Scan()
         {
@@ -647,7 +647,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             old = prev; Text = "Set up DeskFlip"; TopMost = true; Field(name, 132, 17); Field(code, 452, 17); code.Visible = false;
             name.Text = prev != null && prev.Name != "" ? prev.Name : Config.CleanName(Environment.MachineName); name.MaxLength = 24; name.TabIndex = 0; code.TabIndex = 1; code.CharacterCasing = CharacterCasing.Upper;
             Shown += delegate { Activate(); name.Focus(); name.SelectAll(); };
-            ThreadPool.QueueUserWorkItem(delegate { Tail.Refresh(); try { BeginInvoke((Action)Invalidate); } catch { } });
+            Later.Do(delegate { Tail.Refresh(); try { BeginInvoke((Action)Invalidate); } catch { } });
         }
         void Field(TextBox t, float y, float size)
         {

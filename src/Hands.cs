@@ -76,7 +76,7 @@ namespace DeskFlip
             {
                 string[] f = h == Hand.Caught ? new string[Math.Min(5000, r.ReadInt32())] : null; if (f != null) for (int i = 0; i < f.Length; i++) f[i] = r.ReadString();
                 Action<string[]> w = null; lock (gate) if (id == waitingId) { w = waiting; waiting = null; }
-                if (w != null) ThreadPool.QueueUserWorkItem(delegate { try { w(f); } catch (Exception e) { Log.Write("Drag: " + e.Message); } });
+                if (w != null) Later.Do(delegate { try { w(f); } catch (Exception e) { Log.Write("Drag: " + e.Message); } });
             }
             else if (h == Hand.Up) { ManualResetEvent u = up; if (u != null) u.Set(); }
             else if (h == Hand.Done)
@@ -95,7 +95,7 @@ namespace DeskFlip
             if (to == null || !eng.Cfg.ShareFiles) { then(null); return; }
             int id; lock (gate) { if (waiting != null) return; id = waitingId = next++; waiting = then; }
             Native.POINT c; Native.GetCursorPos(out c); Say(Hand.Catch, delegate(BinaryWriter w) { w.Write(id); w.Write(c.X); w.Write(c.Y); });
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 // A drag only looks around when the pointer moves.
                 for (int i = 0; i < 12 && Catching; i++) { Thread.Sleep(30); if (Catching) Injector.Nudge(); }
@@ -197,7 +197,7 @@ namespace DeskFlip
             if (f == null && press == triedOut) return;
             triedOut = press; Packet k = new Packet(Msg.CarryOut); k.W.Write(p.Id); p.From.Send(k); if (f == null) return;
             Load l = new Load(); l.Paths.AddRange(f); l.From = eng.Cfg.Name; l.Id = Interlocked.Increment(ref next);
-            ThreadPool.QueueUserWorkItem(delegate { try { Throw(l, null, p.From); Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(true); }); triedPortal = triedOut = -1; } catch (Exception e) { Log.Write("Carry on: " + e.Message); } });
+            Later.Do(delegate { try { Throw(l, null, p.From); Say(Hand.Ready, delegate(BinaryWriter w) { w.Write(l.Id); w.Write(true); }); triedPortal = triedOut = -1; } catch (Exception e) { Log.Write("Carry on: " + e.Message); } });
         }
 
         // ---- handing over
@@ -238,7 +238,7 @@ namespace DeskFlip
             if (l.Inbox) return;
             l.Id = Interlocked.Increment(ref next); Point? at = null;
             if (t == Msg.CarryIn) { long id = r.ReadInt64(); at = eng.Windows.SpotFor(p, id, r.ReadInt32(), r.ReadInt32()); if (at == null) return; }
-            ThreadPool.QueueUserWorkItem(delegate { try { Throw(l, at, p); } catch (Exception e) { Log.Write("Carry: " + e.Message); } });
+            Later.Do(delegate { try { Throw(l, at, p); } catch (Exception e) { Log.Write("Carry: " + e.Message); } });
         }
 
         ManualResetEvent up;

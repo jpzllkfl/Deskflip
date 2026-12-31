@@ -79,7 +79,7 @@ namespace DeskFlip
         void Fold() { Hide(); dropOn = ""; held = IntPtr.Zero; lock (gate) tiles.Clear(); }
 
         static bool Has(Peer p, int f) { return p != null && (p.State & f) != 0; }
-        void Pick(string pc) { Fold(); if (Has(eng.Net.Find(pc), PcState.Locked)) eng.Unlock(pc, slot); else eng.ShowPc(pc, slot); }
+        void Pick(string pc) { Fold(); if (Has(eng.Net.Find(pc), PcState.Locked)) eng.Unlock(pc, slot); else eng.ShowPc(pc, slot, true); }
         string Where(string pc)
         {
             Peer q = eng.Net.Find(pc); if (q == null && !Theme.Same(pc, eng.Cfg.Name)) return "Click to wake"; if (Has(q, PcState.Locked)) return Has(q, PcState.CanUnlock) ? "Click to sign in" : "Locked"; if (Has(q, PcState.Dark)) return "Screen off";
@@ -110,7 +110,7 @@ namespace DeskFlip
             Portal p = eng.Portals.Of(h);
             if (p != null) { if (Theme.Same(p.From.Name, pc)) p.GoHome(false, 0, 0, new Put()); return; }
             Put put = new Put(); put.Slot = s; if (eng.IsFar(pc)) put.Slot = 0; else if (s < 0) { tray.Say(pc + " isn't on a screen", "Give it one first, then drop the window on it."); return; }
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate { eng.Windows.Lend(h, pc, put, false, 0, 0); });
+            Later.Do(delegate { eng.Windows.Lend(h, pc, put, false, 0, 0); });
         }
     }
 }

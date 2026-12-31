@@ -29,7 +29,13 @@ namespace DeskFlip
             if (a == "/signing") { Application.Run(new SigningForm()); return 0; }
             if (a == "/install") return Setup.Install();
             if (a == "/uninstall") return Setup.Uninstall();
-            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Write("Crash: " + e.ExceptionObject); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) 
+            {
+                // Whoever is typing on another PC would be left without a keyboard. Let go of everything and come straight back, unless it keeps happening.
+                Log.Write("Crash: " + e.ExceptionObject); Thread let = new Thread(delegate() { try { Injector.ReleaseAll(); if (Tray.LetGo != null) Tray.LetGo(); } catch { } }); let.IsBackground = true; let.Start(); let.Join(1500);
+                if ((DateTime.Now - Process.GetCurrentProcess().StartTime).TotalSeconds > 45) try { Process.Start(Application.ExecutablePath, "/restart"); Log.Write("Starting again"); } catch (Exception x) { Log.Write("Starting again: " + x.Message); }
+                Process.GetCurrentProcess().Kill();
+            };
             Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.Write("UI: " + e.Exception); };
 
             bool first;
@@ -121,16 +127,16 @@ namespace DeskFlip
         readonly Icon on, off; Dock dock; bool first;
         public Updater Updates; public static Icon Mark; Pills pills; public Phone Phone; System.Threading.Timer gear; HistoryForm history; NoticesForm notes; FindForm find;
         MainWindow main; DeskView deskView;
+        public static Action LetGo;      // hang up, in a crash
         public Icon AppIcon { get { return on; } }
 
         class HotWindow : Form
         {
-            public Action<int> Pressed; public Action Copied; public Action<bool> Sleep, Dark;
+            public Action<int> Pressed; public Action<bool> Sleep, Dark;
             [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr RegisterPowerSettingNotification(IntPtr h, ref Guid g, int flags);
             static Guid display = new Guid("6fe69556-704a-47a0-8f24-c28d936fda47");
             public void WatchPower() { try { RegisterPowerSettingNotification(Handle, ref display, 0); } catch { } }
             protected override void WndProc(ref Message m) { if (m.Msg == 0x312 && Pressed != null) Pressed((int)m.WParam);
-                if (m.Msg == 0x31D && Copied != null) Copied();
                 if (m.Msg == 0x218)
                 {
                     int w = (int)m.WParam; if (w == 4 && Sleep != null) Sleep(true); else if (w == 0x12 && Sleep != null) Sleep(false);
@@ -144,10 +150,10 @@ namespace DeskFlip
             cfg = c;
             win = new HotWindow(); IntPtr h = win.Handle;   // hidden window for hotkeys and thread hops
             on = Draw(true); off = Draw(false); Mark = on; first = cfg.Tips;
-            eng = new Engine(cfg, mons);
+            eng = new Engine(cfg, mons); LetGo = eng.Net.Stop;
             eng.ShowHud = delegate(string t, string d, bool w) { UI(delegate { try { ShowHud(t, d, w); } catch (Exception e) { Log.Write("Label: " + e.Message); } }); };
             eng.PeersChanged = delegate { UI(Status); };
-            eng.Clip = new ClipShare(eng, win);
+            eng.Clip = new ClipShare(eng);
             eng.Windows = new WindowShare(eng);
             eng.Portals = new PortalHost(eng, UI);
             eng.Desk = new Desk(eng);
@@ -160,7 +166,7 @@ namespace DeskFlip
             if (cfg.Wires.Count == 0) Log.Write("Learn: " + eng.LearnInputsNow());
             pills = new Pills(eng); eng.Sound = new Sound(eng); eng.ShowPill = delegate(Pill p) { UI(delegate { pills.Put(p); }); }; eng.DropPill = delegate(string k) { UI(delegate { pills.Drop(k); }); };
             eng.Trust.Ask = delegate(Peer p) { UI(delegate { new AskForm(eng, p).Show(); }); }; eng.Trust.Notice = delegate(string t, string d) { eng.Hud(t, d, false); }; eng.Trust.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); };
-            Secure.Current = cfg; Config.Saved = Secure.Keep; ThreadPool.QueueUserWorkItem(delegate { Secure.Keep(cfg); });
+            Secure.Current = cfg; Config.Saved = Secure.Keep; Later.Do(delegate { Secure.Keep(cfg); });
             Phone = new Phone(eng); Phone.Changed = delegate { UI(delegate { if (main != null) main.Changed(); }); }; Phone.Set(cfg.PhoneOn);
             eng.Glow = delegate { if (cfg.Glow) UI(delegate { Native.POINT q; Native.GetCursorPos(out q); Layout l = eng.CurrentLayout; int i = l.IndexAt(q.X, q.Y); if (i >= 0) new GlowForm(l.Rects[i], Theme.Pc(cfg.Name)).Show(); }); };
             // What the others may as well not try. The cable can be installed at any time, so look now and then.
@@ -169,10 +175,10 @@ namespace DeskFlip
             eng.Pads = new Pads(eng); eng.Webcam = new Webcam(eng); eng.WatchToasts(); eng.ShowNotices = delegate { UI(delegate { if (notes == null) notes = new NoticesForm(eng); notes.Open(); }); };
             eng.ShowHistory = delegate { UI(delegate { if (!cfg.History) { ShowHud("Clipboard history is off", "Turn it on in Settings.", false); return; } if (history == null) history = new HistoryForm(eng); history.Open(); }); };
             eng.ShowFind = delegate { UI(delegate { if (find == null) find = new FindForm(eng); find.Open(); }); };
-            ThreadPool.QueueUserWorkItem(delegate { if (Projector.Works()) eng.Set(PcState.Video, true); });
+            Later.Do(delegate { if (Projector.Works()) eng.Set(PcState.Video, true); });
             eng.Start();
-            win.Copied = eng.Clip.OnCopied; eng.Clip.Listen();
-            win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else ThreadPool.QueueUserWorkItem(delegate { eng.WokeUp(); }); };
+            eng.Clip.Listen();
+            win.Sleep = delegate(bool s) { if (s) eng.GoingToSleep(); else Later.Do(delegate { eng.WokeUp(); }); };
             win.Dark = delegate(bool d) { eng.Set(PcState.Dark, d); }; win.WatchPower();
             SystemEvents.SessionSwitch += delegate(object s, SessionSwitchEventArgs e) { if (e.Reason == SessionSwitchReason.SessionLock) eng.Set(PcState.Locked, true); else if (e.Reason == SessionSwitchReason.SessionUnlock) eng.Set(PcState.Locked, false); };
             Secure.Changed += delegate { eng.Set(PcState.CanUnlock, Secure.Ready); eng.Set(PcState.Guarded, Secure.On); UI(delegate { if (main != null) main.Changed(); }); }; Secure.Start();
@@ -192,7 +198,7 @@ namespace DeskFlip
             icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) OpenDesk(); };
             menu.Renderer = new DarkMenu(); menu.ShowImageMargin = false; menu.BackColor = Theme.Panel;
             menu.Opening += delegate { Build(); }; Build();
-            SystemEvents.DisplaySettingsChanged += delegate { ThreadPool.QueueUserWorkItem(delegate { eng.DisplaysChanged(); }); };
+            SystemEvents.DisplaySettingsChanged += delegate { Later.Do(delegate { eng.DisplaysChanged(); }); };
             Status();
             if (cfg.Wires.Count == 0) ShowHud("Your monitors didn't answer", "Turn on DDC/CI in their menus, then open DeskFlip near the clock.", true);
             else if (!first) ShowHud("DeskFlip is on", "Your PCs are at the top edge of the screen", false);
@@ -246,6 +252,7 @@ namespace DeskFlip
             Add("Notifications", delegate { eng.ShowNotices(); });
             Add("Settings", delegate { Open(0); });
             Add("Bring all screens to " + cfg.Name, eng.BringHere);
+            Add("Report a problem", eng.Report);
             Add("Quit", Quit);
         }
 

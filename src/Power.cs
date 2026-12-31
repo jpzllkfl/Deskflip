@@ -42,7 +42,7 @@ namespace DeskFlip
             if (p == null || !Cfg.KeyboardHere || (p.State & PcState.Locked) == 0) return;
             if ((p.State & PcState.CanUnlock) == 0) { Hint(p); return; }
             // A PC that's lighting its screens needs a moment before it listens.
-            ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep((p.State & PcState.Dark) != 0 ? 1500 : 500); if (Same(focus, p.Name) && (p.State & PcState.Locked) != 0) p.Send(new Packet(Msg.Sas)); });
+            Later.Do(delegate { Thread.Sleep((p.State & PcState.Dark) != 0 ? 1500 : 500); if (Same(focus, p.Name) && (p.State & PcState.Locked) != 0) p.Send(new Packet(Msg.Sas)); });
         }
         // On the locked PC itself. Windows puts the password box away after half a minute; a click brings it back.
         int knocked = Environment.TickCount - 60000;
@@ -92,7 +92,7 @@ namespace DeskFlip
                         foreach (Peer p in Net.All()) if (IsNear(p) || Portals != null && Portals.Uses(p.Name)) p.Send(new Packet(Msg.Awake));
                     }
                     Vacant(here, !was);
-                    if (here && tick % 5 == 0) ddc.Add(Follow);
+                    if (here && (tick % 10 == 0 || oddOne)) ddc.Add(Follow);
                 }
                 catch (Exception e) { Log.Write("Power: " + e.Message); }
             }
@@ -156,20 +156,22 @@ namespace DeskFlip
         // ---- what the monitors themselves say
 
         // Monitors have buttons, and minds of their own. If one has plainly gone to another PC, go along with it.
+        volatile bool oddOne;       // one looked different: look again a second later rather than ten
         void Follow()
         {
+            oddOne = false; if (Urgent > 0) return;
             if (sceneTick != 0 && unchecked(Environment.TickCount - sceneTick) < 8000) return;
             if (trustedAt != version) { trusted.Clear(); odd.Clear(); trustedAt = version; }
             List<Mon> mons = Monitors.List(); int[] at = Layout.MatchSlots(mons, slots);
             for (int i = 0; i < mons.Count; i++)
             {
                 if (at[i] < 0 || mons[i].Serial == "") continue; string serial = mons[i].Serial, owner = slots[at[i]].Owner;
-                int now = Monitors.GetInput(mons[i]); if (now <= 0) { odd.Remove(serial); continue; }
+                int now = Asked(mons[i]); if (now <= 0) { odd.Remove(serial); continue; }
                 string who = null; int hits = 0; foreach (string pc in PCs()) foreach (Wire w in WiresOf(pc)) if (w.Serial == serial && w.Code == now) { who = pc; hits++; }
                 if (Same(who, owner)) { trusted[serial] = 1; odd.Remove(serial); continue; }
                 // Some monitors always name the input of whoever is asking. Only believe one that has been right since the last switch.
                 if (hits != 1 || !trusted.ContainsKey(serial)) continue;
-                int n; odd.TryGetValue(serial, out n); odd[serial] = ++n; if (n < 2) continue;
+                int n; odd.TryGetValue(serial, out n); odd[serial] = ++n; if (n < 2) { oddOne = true; continue; }
                 odd.Remove(serial); int slot = at[i]; string to = who; long v = version; Post(delegate { if (v == version) Adopt(slot, to); });
             }
         }
@@ -231,7 +233,7 @@ namespace DeskFlip
         {
             string m; lock (Cfg.Macs) if (!Cfg.Macs.TryGetValue(pc, out m)) return;
             Log.Write("Waking " + pc);
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 for (int i = 0; i < 15 && Net.Find(pc) == null; i++) { try { Magic(m); } catch { } Thread.Sleep(3000); }
                 if (Net.Find(pc) == null) Post(delegate { Back b; if (back.TryGetValue(pc, out b) && b.Asked) { back.Remove(pc); Hud(pc + " didn't wake up", "It may be off, or not set to wake over the network. Press its power button.", true); } });
@@ -263,7 +265,7 @@ namespace DeskFlip
             Peer p = Net.Find(pc); if (p == null) return; bool near = IsNear(p); int at = -1; string[] o = layout.Owners;
             for (int i = 0; i < o.Length; i++) if (Same(o[i], pc)) at = i;
             if (!near || at < 0) { ShowPc(pc, slot); at = slot; }
-            ThreadPool.QueueUserWorkItem(delegate
+            Later.Do(delegate
             {
                 Thread.Sleep(o.Length > 0 && near ? 600 : 300); if (near) GoTo(pc, at, .5, .6);
                 Thread.Sleep(300); if (near && at >= 0 && Same(focus, pc) && (p.State & PcState.CanUnlock) != 0) return;      // sent on arrival

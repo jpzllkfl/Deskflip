@@ -5,12 +5,20 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
+using System.Threading;
 
 namespace DeskFlip
 {
     partial class WindowShare
     {
-        readonly Dictionary<string, List<Kept>> desks = new Dictionary<string, List<Kept>>(); string desk = ""; int deskAt = Environment.TickCount, passes = 2;
+        // Without Windows' own slide and grow for each of them, a dozen windows change places at once rather than one after another.
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SystemParametersInfo(int what, int n, int[] a, int f);
+        static void AtOnce(Action a)
+        {
+            int[] was = { 8, 0 }, off = { 8, 0 }; bool on = SystemParametersInfo(0x48, 8, was, 0) && was[1] != 0; if (on) SystemParametersInfo(0x49, 8, off, 0);
+            try { a(); } finally { if (on) { Thread.Sleep(30); SystemParametersInfo(0x49, 8, was, 0); } }
+        }
+        readonly Dictionary<string, List<Kept>> desks = new Dictionary<string, List<Kept>>(); string desk = ""; int deskAt = Environment.TickCount, passes = 2; Rectangle[] stood = new Rectangle[0]; bool plain;      // plain: the monitors never left, only whose they are
 
         // The screens that are showing this PC. Empty if none is.
         static string Desk(Layout l) { StringBuilder s = new StringBuilder(); if (l.OwnAny || l.Owners.Length == 0) for (int i = 0; i < l.Rects.Length; i++) if (l.Mine(l.SlotOf[i])) { Rectangle r = l.Rects[i]; s.Append(r.X + "," + r.Y + "," + r.Width + "," + r.Height + ";"); } return s.ToString(); }
@@ -26,17 +34,17 @@ namespace DeskFlip
         {
             List<IntPtr> back = new List<IntPtr>(); lock (gate) foreach (KeyValuePair<IntPtr, Pin> k in pins) if (!l.Shows(k.Value.To) && !eng.IsFar(k.Value.To)) back.Add(k.Key);
             foreach (IntPtr h in back) { Pin p; lock (gate) if (!pins.TryGetValue(h, out p)) continue; Forget(h); if (IsScreen(h) || !Native.IsWindow(h)) continue; Kept k = new Kept(); k.H = h; k.P = p.Was; k.R = p.At; PutAllBack(new List<Kept> { k }, false); }
-            Dictionary<IntPtr, string> go; if (out_.TryGetValue(now, out go)) foreach (KeyValuePair<IntPtr, string> k in go) if (l.Shows(k.Value) && Ours(k.Key) && eng.Net.Find(k.Value) != null) { bool lent; lock (gate) lent = pins.ContainsKey(k.Key); if (!lent) { IntPtr h = k.Key; string to = k.Value; System.Threading.ThreadPool.QueueUserWorkItem(delegate { Lend(h, to, new Put(), false, 0, 0); }); } }
+            Dictionary<IntPtr, string> go; if (out_.TryGetValue(now, out go)) foreach (KeyValuePair<IntPtr, string> k in go) if (l.Shows(k.Value) && Ours(k.Key) && eng.Net.Find(k.Value) != null) { bool lent; lock (gate) lent = pins.ContainsKey(k.Key); if (!lent) { IntPtr h = k.Key; string to = k.Value; Later.Do(delegate { Lend(h, to, new Put(), false, 0, 0); }); } }
         }
 
-        void Remember(Layout l) { lock (desks) Remember_(l); }
-        void Remember_(Layout l)
+        void Remember(Layout l, bool note) { lock (desks) Remember_(l, note); }
+        void Remember_(Layout l, bool note)
         {
-            string now = Desk(l); int t = Environment.TickCount; if (now != desk) { desk = now; deskAt = t; passes = 0; return; } if (now == "") return;
+            string now = Desk(l); int t = Environment.TickCount; if (now != desk) { bool same = l.Rects.Length == stood.Length; for (int i = 0; same && i < stood.Length; i++) same = stood[i] == l.Rects[i]; plain = same; stood = l.Rects; desk = now; deskAt = t; passes = 0; return; } stood = l.Rects; if (now == "") return;
             int calm = unchecked(t - deskAt); List<Kept> was; desks.TryGetValue(now, out was);
             // The monitors come back one by one and Windows moves things itself for a moment, so once soon and once after that.
-            if (passes < 2) { if (calm < (passes == 0 ? 1200 : 3500) || Injector.AnyButton || MovingWindow() != IntPtr.Zero || !Unchanged(l)) return; passes++; if (passes == 1) Lent(l, now); if (was != null && before == null) PutAllBack(was, passes == 2); return; }
-            if (calm < 5000 || before != null || !Unchanged(l)) return;
+            if (passes < 2) { if (calm < (passes == 0 ? plain ? 250 : 900 : 3000) || Injector.AnyButton || MovingWindow() != IntPtr.Zero || !Unchanged(l)) return; passes++; if (passes == 1) Lent(l, now); if (was != null && before == null) AtOnce(delegate { PutAllBack(was, passes == 2); }); return; }
+            if (!note || calm < 4500 || before != null || !Unchanged(l)) return;
 
             List<Kept> list = new List<Kept>(); Dictionary<IntPtr, Kept> old = new Dictionary<IntPtr, Kept>(); if (was != null) foreach (Kept k in was) old[k.H] = k;
             Native.EnumWindows(delegate(IntPtr h, IntPtr z)

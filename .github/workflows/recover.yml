@@ -1,0 +1,29 @@
+# An error in a background job is contained, and after a real crash DeskFlip comes back by itself.
+name: Recover
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/App.cs', 'src/Config.cs', 'src/Command.cs', '.github/workflows/recover.yml']
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Crash it
+        shell: pwsh
+        run: |
+          mkdir out | Out-Null
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /define:CRASH /target:winexe /out:out\DeskFlip.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll (Get-ChildItem src\*.cs).FullName
+          if ($LASTEXITCODE) { exit 1 }
+          $env:DESKFLIP_DIR = "$PWD\conf"; mkdir conf | Out-Null; $exe = "$PWD\out\DeskFlip.exe"
+          Set-Content conf\deskflip.ini "name = Test`npairing_code = TESTSTESTSTESTSTESTS`nkeyboard_here = yes`nport = 47810`ntips = no`nauto_update = no`nuse_tailscale = no"
+          function Say($c) { $p = Start-Process $exe "/do $c" -PassThru; if (-not $p.WaitForExit(8000)) { $p.Kill(); return 99 }; return $p.ExitCode }
+          Start-Process $exe; Start-Sleep 12; $first = (Get-Process DeskFlip).Id; "running as $first"
+          "a failed job: $(Say 'oops')"; Start-Sleep 2; $same = Get-Process -Id $first -ErrorAction SilentlyContinue; if ($same) { "ok   an error in a job doesn't end it" } else { "FAIL it ended"; exit 1 }
+          Start-Sleep 40; Say 'crash' | Out-Null; $t = Get-Date; $back = $null; for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if (Select-String -Path conf\deskflip.log -Pattern "Started" | Select-Object -Skip 1) { $back = Get-Date; break } }
+          Get-Content conf\deskflip.log | Select-String "Problem|Crash|Starting|Started|Start:" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(140, $_.Line.Length)) }
+          if ($back) { "ok   back $([int]($back - $t).TotalSeconds) s after a crash, answering: $(Say 'status')" } else { "FAIL it didn't come back"; Get-Process DeskFlip -ErrorAction SilentlyContinue; exit 1 }
+          Get-Process DeskFlip | Stop-Process -Force

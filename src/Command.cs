@@ -28,6 +28,7 @@ namespace DeskFlip
             {
                 case "layout": if (!int.TryParse(a, out n)) foreach (KeyValuePair<int, string> k in SceneList()) if (string.Equals(k.Value, a, StringComparison.OrdinalIgnoreCase)) n = k.Key; if (n < 1 || n > 9) return "Say which layout, 1 to 9, or its name."; if (!SceneList().Exists(delegate(KeyValuePair<int, string> k) { return k.Key == n; })) return "There's no layout " + n + "."; Do(n); return "ok";
                 case "home": Do(0); return "ok";
+                case "report": Report(); return "ok";
                 case "show":
                 {
                     int at = a.LastIndexOf(' '); int s = 0; string pc = a; if (at > 0) { s = ScreenNumber(a.Substring(at + 1)); if (s >= 0) pc = a.Substring(0, at).Trim(); else s = 0; }
@@ -50,7 +51,9 @@ namespace DeskFlip
                     int on = a.LastIndexOf(" on ", StringComparison.OrdinalIgnoreCase); string to = on > 0 ? Named(a.Substring(on + 4).Trim()) : Cfg.Name, u = on > 0 ? a.Substring(0, on).Trim() : a; if (to == null) return "No PC called " + a.Substring(on + 4) + " is connected."; if (Web(u) == null) return "That isn't a web address.";
                     if (Same(to, Cfg.Name)) { OpenHere(u); return "ok"; } Packet k = new Packet(Msg.Link); k.W.Write(u); Net.Find(to).Send(k); return "ok";
                 }
-#if SIM
+#if SIM || CRASH
+                case "crash": { System.Threading.Thread t = new System.Threading.Thread(delegate() { throw new Exception("on purpose"); }); t.Start(); return "ok"; }
+                case "oops": Later.Do(delegate { throw new Exception("on purpose, contained"); }); return "ok";
                 case "drop": foreach (Peer p in Net.All()) p.Close(); return "ok";
 #endif
                 case "listen": Do(Listen_); return "ok";
@@ -115,7 +118,7 @@ namespace DeskFlip
         {
             bool all = pc == "" || pc.ToLowerInvariant() == "all"; string one = all ? null : Named(pc); if (!all && one == null) return "No PC called " + pc + " is connected.";
             foreach (Peer p in Net.All()) if (all || Same(one, p.Name)) { Packet k = new Packet(Msg.Power); k.W.Write(what); p.Send(k); }
-            if (all || Same(one, Cfg.Name)) { string w = what; ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(400); PowerHere(w, Cfg.Name); }); } return "ok";
+            if (all || Same(one, Cfg.Name)) { string w = what; Later.Do(delegate { Thread.Sleep(400); PowerHere(w, Cfg.Name); }); } return "ok";
         }
         void PowerHere(string what, string who)
         {

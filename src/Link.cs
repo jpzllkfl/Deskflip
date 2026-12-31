@@ -17,7 +17,7 @@ namespace DeskFlip
         Carry, CarryIn, CarryOut, CarryDone,
         PutWin, CloseWin, RaiseWin, Launch, DeskAsk, AppsAsk,
         State, Awake, Sas, ClipGot, Ready, Vouch, Revoke, NewCode, Hear, StopFiles, Power, Level, Find, Fetch, FilesAt, Link, WebUsed,      // older versions ignore these
-        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList, Sound, FoundFiles, FilesResume, Mic, Notice, Pad, Cam, CamWant }
+        BulkHello = 60, WinOpen, WinTitle, WinPlace, WinTiles, WinState, WinPut, WinClose, ClipBegin, ClipPart, FileBegin, FilePart, ClipEnd, DeskList, DeskThumb, AppList, Sound, FoundFiles, FilesResume, Mic, Notice, Pad, Cam, CamWant, Report }
 
     class VersionException : IOException { public VersionException() : base("different DeskFlip version") { } }
 
