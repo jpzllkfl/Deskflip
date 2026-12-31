@@ -89,7 +89,7 @@ namespace DeskFlip
                 Placed(); List<Slot> next = SlotsFor(who.Length == 1 ? who[0] : "", who.Length == 1 ? WiresOf(who[0]) : new List<Wire>(), slots);
                 if (who.Length > 1) for (int i = 0; i < who.Length && i < next.Count; i++) { List<Wire> w = WiresOf(who[i]); int at = w.FindIndex(delegate(Wire q) { return q.Serial != "" && q.Serial == next[i].Serial; }); if (at < 0 && w.Count == next.Count) at = i; if (at < 0) return who[i] + " isn't wired to that monitor."; next[i].Code = w[at].Code; next[i].Owner = who[i]; }
                 slots = next; version = Math.Max(version + 1, DateTime.UtcNow.Ticks); string f = who.Length > 1 && Array.Exists(who, delegate(string s) { return Same(s, focus); }) ? focus : who[0], label = string.Join("  |  ", who); Packet p = Scene_(label, f); foreach (Peer q in Net.All()) if (Near(q)) q.Send(p);
-                Log.Write("Scene: " + label + ", keyboard on " + f); layout = Make(next); Switch(next); GoTo(f, -1, 0, 0, false);
+                Log.Write("Scene: " + label + ", keyboard on " + f); string[] had = layout == null ? new string[0] : layout.Owners; layout = Make(next); Switch(next, had); GoTo(f, -1, 0, 0, false);
             }
             return "ok";
         }

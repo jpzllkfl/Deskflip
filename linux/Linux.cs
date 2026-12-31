@@ -58,13 +58,14 @@ namespace DeskFlip
             }
             done(); return l;
         }
+        readonly Dictionary<string, object> lines = new Dictionary<string, object>(); object Line(Mon m) { lock (lines) { object o; if (!lines.TryGetValue(m.Serial, out o)) lines[m.Serial] = o = new object(); return o; } }      // one conversation at a time with each monitor
         string Which(Mon m) { string e; lock (gate) return edid.TryGetValue(m.Serial, out e) ? "--edid " + e : "--sn " + m.Serial; }
         public bool Get(Mon m, byte what, out int now, out int max)
         {
-            now = max = 0; string o; lock (this) o = Sh.Try("ddcutil", Which(m) + " getvcp " + what.ToString("x2") + " --terse"); if (o == null) return false;
+            now = max = 0; string o; lock (Line(m)) o = Sh.Try("ddcutil", Which(m) + " getvcp " + what.ToString("x2") + " --terse"); if (o == null) return false;
             foreach (string s in o.Split('\n')) { string[] p = s.Trim().Split(' '); if (p.Length < 4 || p[0] != "VCP") continue; if (p[2] == "SNC") { now = Convert.ToInt32(p[3].TrimStart('x'), 16); return true; } if (p[2] == "C" && p.Length > 4) return int.TryParse(p[3], out now) && int.TryParse(p[4], out max); if (p[2] == "CNC" && p.Length > 6) { now = Convert.ToInt32(p[6].TrimStart('x'), 16); return true; } } return false;
         }
-        public bool Set(Mon m, byte what, int to) { lock (this) return Sh.Try("ddcutil", Which(m) + " setvcp " + what.ToString("x2") + " " + to + " --noverify") != null; }
+        public bool Set(Mon m, byte what, int to) { lock (Line(m)) return Sh.Try("ddcutil", Which(m) + " setvcp " + what.ToString("x2") + " " + to + " --noverify") != null; }
         public int GetInput(Mon m) { int n, x; return Get(m, 0x60, out n, out x) ? n & 0xFF : -1; }
         public bool SetInput(Mon m, int code) { return Set(m, 0x60, code); }
         public string Capabilities(Mon m) { return ""; }

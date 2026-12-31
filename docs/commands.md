@@ -12,6 +12,7 @@ It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be
 |---|---|---|
 | `layout 1` to `layout 9`, or `layout Work` | Switches to a saved layout, by number or name | Yes |
 | `home` | Every screen to the PC with the keyboard | Yes |
+| `report` | Puts a report of what happened lately on the desktop, for when something goes wrong | No |
 | `show Work left` | Puts a PC on one screen: left, right, top, bottom or a number | Yes |
 | `brightness 40`, `contrast 60` | Sets every monitor, 0 to 100 | Yes |
 | `dim` | Switches between dim and normal | Yes |

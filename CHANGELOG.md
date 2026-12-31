@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.6.0
+
+**Switching screens**
+- Every monitor changes at once, and straight away. They used to go one after the other, each after a question, and could wait behind other questions to the monitors.
+- It checks whether each monitor went and stayed, and tries again after 1, 2.5 and 5 seconds. If one keeps refusing, it says so.
+- Press several layouts quickly and the last one wins.
+- Click a PC in the bar at the top, or flip the screen you're on with Ctrl+Alt+Page Up or Page Down, and the mouse and keyboard go to that PC, in the same spot. They used to stay behind on the other screen.
+- Windows settle sooner after a switch, and all at once instead of sliding into place one by one.
+- The label no longer pops up again for every monitor that comes back.
+- Linux and Mac switch their monitors together too.
+
+**More dependable**
+- An error in one part no longer stops all of DeskFlip. If it does crash, it lets go of every key and starts again within a second or two.
+- Copying a big picture or a large spreadsheet no longer freezes windows from other PCs.
+- The monitors are asked which input they're on half as often.
+
+**When something goes wrong**
+- **Report a problem**, in Settings or the menu by the clock, puts one text file on your desktop with what happened lately on this PC and the ones it's connected to. It leaves out the pairing code, network addresses and your account name.
+
 ## 5.5.3
 
 - **Clicks in Teams and other programs are instant again.** For a minute after you used a browser, DeskFlip held back clicks on anything that shows a hand pointer, such as chats and reactions, for up to a second and a half while it checked for a link. It now finds out while the pointer is hovering, and a click that isn't on a link goes straight through. This began in 5.3.0.

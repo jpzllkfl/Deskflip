@@ -125,13 +125,27 @@ namespace DeskFlip
             long v = r.ReadInt64(); string label = r.ReadString(), f = r.ReadString(); int n = r.ReadInt32(); if (n < 0 || n > 16) return; List<Slot> next = new List<Slot>(); for (int i = 0; i < n; i++) { Slot s = new Slot(); s.Serial = r.ReadString(); s.Code = r.ReadInt32(); s.Owner = r.ReadString(); if (s.Code < 0 || s.Code > 255) return; next.Add(s); }
             Rectangle[] at = Cfg.Place; if (r.BaseStream.Position < r.BaseStream.Length) { int m = r.ReadInt32(); if (m == n) { at = new Rectangle[n]; for (int i = 0; i < n; i++) at[i] = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()); } }
             lock (gate) { if (v <= version) return; version = v; Cfg.Place = at; } Log.Write("Scene: " + label + ", keyboard on " + f);
-            List<Mon> ms = mons.List(); Layout l = new Layout(); l.Me = Cfg.Name; l.Rects = ms.ConvertAll<Rectangle>(delegate(Mon m) { return m.Bounds; }).ToArray(); l.SlotOf = Layout.MatchSlots(ms, next); l.Owners = next.ConvertAll<string>(delegate(Slot s) { return s.Owner; }).ToArray(); if (at.Length == n) l.Place = at; layout = l;
-            Switch(next); Focus(f, -1, 0, 0);
+            string[] had = layout == null ? new string[0] : layout.Owners; List<Mon> ms = mons.List(); Layout l = new Layout(); l.Me = Cfg.Name; l.Rects = ms.ConvertAll<Rectangle>(delegate(Mon m) { return m.Bounds; }).ToArray(); l.SlotOf = Layout.MatchSlots(ms, next); l.Owners = next.ConvertAll<string>(delegate(Slot s) { return s.Owner; }).ToArray(); if (at.Length == n) l.Place = at; layout = l;
+            Switch(next, had); Focus(f, -1, 0, 0);
         }
-        void Switch(List<Slot> next)
+        // A thread for each monitor, so they change together. The ones that change hands go at once; after that, a look at whether it worked and stayed.
+        void Switch(List<Slot> next, string[] had)
         {
-            long v = Interlocked.Read(ref version); List<Mon> ms = mons.List();
-            ThreadPool.QueueUserWorkItem(delegate { for (int go = 0; go < 2; go++) { if (v != version) return; int[] map = Layout.MatchSlots(ms, next); for (int i = 0; i < ms.Count; i++) { if (map[i] < 0 || next[map[i]].Code == 0) continue; int want = next[map[i]].Code, now = mons.GetInput(ms[i]); if (now == want || go > 0 && now < 0) continue; bool ok = mons.SetInput(ms[i], want); Log.Write("Monitor " + (map[i] + 1) + ": " + (now < 0 ? "no reading" : Inputs.Name(now)) + " -> " + Inputs.Name(want) + (ok ? "" : ", no reply")); } Thread.Sleep(2500); } });
+            long v = Interlocked.Read(ref version); List<Mon> ms = mons.List(); int[] map = Layout.MatchSlots(ms, next); bool[] go = new bool[next.Count]; bool some = false;
+            for (int i = 0; i < go.Length; i++) { go[i] = had.Length != go.Length || !Same(had[i], next[i].Owner); some |= go[i]; } if (!some) for (int i = 0; i < go.Length; i++) go[i] = true;
+            for (int i = 0; i < ms.Count; i++)
+            {
+                if (map[i] < 0 || next[map[i]].Code == 0) continue; Mon m = ms[i]; int slot = map[i], want = next[slot].Code; bool now = go[slot];
+                Thread t = new Thread(delegate()
+                {
+                    try
+                    {
+                        if (now) Log.Write("Monitor " + (slot + 1) + " -> " + Inputs.Name(want) + (mons.SetInput(m, want) ? "" : ", no reply"));
+                        foreach (int wait in new int[] { now ? 1500 : 0, 2500 }) { Thread.Sleep(wait); if (v != Interlocked.Read(ref version)) return; int is_ = mons.GetInput(m); if (is_ <= 0 || is_ == want || v != Interlocked.Read(ref version)) continue; Log.Write("Monitor " + (slot + 1) + " says " + Inputs.Name(is_) + ", so again: " + Inputs.Name(want)); mons.SetInput(m, want); }
+                    }
+                    catch (Exception e) { Log.Write("Monitor " + (slot + 1) + ": " + e.Message); }
+                }); t.IsBackground = true; t.Start();
+            }
         }
 
         // ---- clipboard: text, pictures and files
