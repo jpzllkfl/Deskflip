@@ -19,10 +19,11 @@ jobs:
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /unsafe+ /optimize+ /platform:x64 /define:CRASH /target:winexe /out:out\DeskFlip.exe /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.ServiceProcess.dll /r:System.Xml.dll (Get-ChildItem src\*.cs).FullName
           if ($LASTEXITCODE) { exit 1 }
           $env:DESKFLIP_DIR = "$PWD\conf"; mkdir conf | Out-Null; $exe = "$PWD\out\DeskFlip.exe"
-          Set-Content conf\deskflip.ini "name = Test`npairing_code = TESTSTESTSTESTSTESTS`nkeyboard_here = yes`nport = 47810`ntips = no`nauto_update = no`nuse_tailscale = no"
+          Add-Type -AssemblyName System.Security.Cryptography.ProtectedData; $code = [Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('TESTSTESTSTESTSTESTS'), $null, 'CurrentUser'))
+          Set-Content conf\deskflip.ini "name = Test`r`nkeyboard_here = yes`r`ntips = no`r`npairing = $code"
           function Say($c) { $p = Start-Process $exe "/do $c" -PassThru; if (-not $p.WaitForExit(8000)) { $p.Kill(); return 99 }; return $p.ExitCode }
           Start-Process $exe; Start-Sleep 12; $first = (Get-Process DeskFlip).Id; "running as $first"
-          "a failed job: $(Say 'oops')"; Start-Sleep 2; $same = Get-Process -Id $first -ErrorAction SilentlyContinue; if ($same) { "ok   an error in a job doesn't end it" } else { "FAIL it ended"; exit 1 }
+          $said = Say 'oops'; if ($said) { "FAIL it isn't listening: $said"; exit 1 }; Start-Sleep 2; if (-not (Select-String -Path conf\deskflip.log -Pattern "contained")) { "FAIL the job never failed"; exit 1 }; $same = Get-Process -Id $first -ErrorAction SilentlyContinue; if ($same) { "ok   an error in a job doesn't end it" } else { "FAIL it ended"; exit 1 }
           Start-Sleep 40; Say 'crash' | Out-Null; $t = Get-Date; $back = $null; for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 500; if (Select-String -Path conf\deskflip.log -Pattern "Started" | Select-Object -Skip 1) { $back = Get-Date; break } }
           Get-Content conf\deskflip.log | Select-String "Problem|Crash|Starting|Started|Start:" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(140, $_.Line.Length)) }
           if ($back) { "ok   back $([int]($back - $t).TotalSeconds) s after a crash, answering: $(Say 'status')" } else { "FAIL it didn't come back"; Get-Process DeskFlip -ErrorAction SilentlyContinue; exit 1 }
