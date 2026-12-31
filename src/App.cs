@@ -247,7 +247,7 @@ namespace DeskFlip
             foreach (KeyValuePair<int, string> s in eng.SceneList()) { int n = s.Key; Add(n + "   " + s.Value.Replace(" | ", " + "), delegate { eng.Do(n); }); }
             menu.Items.Add(new ToolStripSeparator());
             Add("Desk view", OpenDesk);
-            Add("Find a file", delegate { eng.ShowFind(); });
+            Add("Find anything", delegate { eng.ShowFind(); });
             Add("Clipboard history", delegate { eng.ShowHistory(); });
             Add("Notifications", delegate { eng.ShowNotices(); });
             Add("Settings", delegate { Open(0); });

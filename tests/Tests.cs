@@ -24,7 +24,7 @@ namespace DeskFlip { static class U {
   T("wires",Wire.Join(Wire.Parse("A:15 | :17 | x"))=="A:15 | :17");
   var ml=new List<Mon>{new Mon{Serial=""},new Mon{Serial=""}}; var r=Layout.MatchSlots(ml,new List<Slot>{new Slot{Serial="A"},new Slot{Serial="B"}}); T("order fallback",r[0]==0&&r[1]==1);
   T("safe paths", ClipShare.SafeRelative("..\\x")==null && ClipShare.SafeRelative("a\\..\\b")==null && ClipShare.SafeRelative("C:\\x")==null && ClipShare.SafeRelative("\\x")==null && ClipShare.SafeRelative("a/b.txt")=="a\\b.txt" && ClipShare.SafeRelative("x:stream")==null);
-  Codec(); TailT(); Upd(); Wake(); TrustT(); Signs(); SoundT(); More(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
+  Codec(); TailT(); Upd(); Wake(); TrustT(); Signs(); New57(); SoundT(); More(); Console.WriteLine(bad==0?"All passed":bad+" failed"); return bad; }
   static unsafe void Codec(){ var rnd=new Random(3); bool ok=true; for(int t=0;t<4000&&ok;t++){ int st=rnd.Next(1,300),h=rnd.Next(1,40),w=rnd.Next(1,st+1),x=rnd.Next(0,st-w+1); var a=new uint[st*h]; int mode=rnd.Next(4); for(int i=0;i<a.Length;i++) a[i]=0xFF000000u|(uint)(mode==0?rnd.Next(1<<24):mode==1?7:mode==2?(rnd.Next(9)==0?rnd.Next(1<<24):(i>0?(int)(a[i-1]&0xFFFFFF):0)):(i>=st&&rnd.Next(9)!=0?(int)(a[i-st]&0xFFFFFF):rnd.Next(5)));
      var b=new uint[st*h]; var buf=new byte[Pixels.Bound(w,h)]; fixed(uint* p=a) fixed(uint* q=b){ int n=Pixels.Encode(p,st,x,0,w,h,buf); Pixels.Decode(buf,0,n,q,st,x,0,w,h); for(int r=0;r<h;r++) for(int c=0;c<w;c++) if(p[r*st+x+c]!=q[r*st+x+c]) ok=false; } }
    T("codec round trip x4000",ok);
@@ -59,6 +59,10 @@ namespace DeskFlip { static class U {
    T("release signature",Identity.Check(pub,Signing.Statement("9.0.0",sha),g)&&!Identity.Check(pub,Signing.Statement("9.0.1",sha),g)&&!Identity.Check(pub,Signing.Statement("9.0.0",new string('b',64)),g)&&!Identity.Check(Identity.Public(o),Signing.Statement("9.0.0",sha),g));
    string c=Config.NewPairingCode(),f=Signing.Backup(k,c); bool wrong=false,bent=false; try{Signing.Restore(f,Config.NewPairingCode());}catch(IOException){wrong=true;} try{Signing.Restore("hello",c);}catch(IOException){bent=true;}
    T("key backup",Signing.Restore(f,c.ToLower())==k&&wrong&&bent&&f.IndexOf("Modulus")<0);
+  }
+  static void New57(){
+   var a=new Config(); a.Name="A"; string id=new string('a',64); var f=new Friend(); f.Name="Work"; f.Calls=true; a.Friends[id]=f; a.Scenes[2]="Work"; a.Kept[2]="40,55"; a.TestVersions=true; a.SkipVersion="9.1.0"; string dir=Config.Dir; Config.Dir=Path.Combine(Path.GetTempPath(),"c57"+Guid.NewGuid().ToString("N")); try { a.Save(); var b=Config.Load(); Friend g; T("5.7 settings survive",b.Friends.TryGetValue(id,out g)&&g.Calls&&!g.Mute&&b.Kept.Count==1&&b.Kept[2]=="40,55"&&b.TestVersions&&b.SkipVersion=="9.1.0"); } finally { try{Directory.Delete(Config.Dir,true);}catch{} Config.Dir=dir; }
+   T("a phone can mute, not unmute",Engine.PhoneMay("mute")&&!Engine.PhoneMay("unmute")&&!Engine.PhoneMay("undo")&&!Engine.PhoneMay("keep 1"));
   }
   static void SoundT(){
    var x=new Sound(null); double err=0,pow=0; int n=0; for(int t=0;t<100;t++){ var s=new short[Sound.Step*2]; for(int i=0;i<Sound.Step;i++){ double w=(t*Sound.Step+i)/(double)Sound.Rate; s[i*2]=(short)(9000*Math.Sin(w*2*Math.PI*440)); s[i*2+1]=(short)(6000*Math.Sin(w*2*Math.PI*3000)); } byte[] b=x.Squeeze(s); short[] r=Sound.Expand(b); n=b.Length; if(r.Length!=s.Length){err=1e9;break;} if(t>2) for(int i=0;i<s.Length;i++){ double e=s[i]-r[i]; err+=e*e; pow+=(double)s[i]*s[i]; } }

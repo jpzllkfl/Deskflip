@@ -15,8 +15,8 @@ namespace DeskFlip
 {
     partial class Engine
     {
-        public const string Help = "layout 1-9 | keep 1-9 | unkeep 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | camera <pc>|off | pad <pc>|off | notifications | listen | status";
-        static readonly string[] safe = { "layout", "home", "show", "lock", "sleep", "wake", "brightness", "contrast", "dim", "copy", "status" };
+        public const string Help = "layout 1-9 | keep 1-9 | unkeep 1-9 | mute | unmute | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | camera <pc>|off | pad <pc>|off | notifications | listen | status";
+        static readonly string[] safe = { "layout", "home", "show", "lock", "sleep", "wake", "brightness", "contrast", "dim", "copy", "status", "mute" };
         // What a phone may ask for: nothing that shuts a PC down, opens a window or reads anything back but the status.
         public static bool PhoneMay(string line) { return Array.IndexOf(safe, (line ?? "").Trim().Split(' ')[0].ToLowerInvariant()) >= 0; }
 
@@ -30,6 +30,7 @@ namespace DeskFlip
                 case "home": Do(0); return "ok";
                 case "report": Report(); return "ok";
                 case "keep": case "unkeep": if (!int.TryParse(a, out n) || !(Host() != null || HasScene(n))) return "Say which saved layout, 1 to 9."; KeepWindows(n, c == "keep"); return "ok";
+                case "mute": case "unmute": MuteAll(c == "mute"); return "ok";
                 case "undo": if (Updater.Before == "" || UpdateAsked == null) return "There's no earlier version on this PC."; UpdateAsked(Updater.Before); return "ok " + Updater.Before;
                 case "show":
                 {

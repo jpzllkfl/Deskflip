@@ -10,6 +10,13 @@
 - Switch it on under the saved layouts on the Screens page. Pressing that layout then opens what's missing and puts every window back where it was, on each PC, with the same one on top and the same brightness. It works after a restart too.
 - Each PC keeps its own list, opens only what's in its own Start menu, and writes down no window titles. A browser opens with whatever tabs it brings back by itself.
 
+**Calls that follow you**
+- When a call starts on another PC, it gets this PC's microphone and you hear it here. When you hang up, both go back. Switch it on for each PC, on its page under Sound and calls: **Connect by itself during calls**. It's off until you do. The microphone needs VB-CABLE on the other PC, as before.
+- **Ctrl+Alt+M** mutes every microphone on every PC, and unmutes them. A card stays up while you're muted. The phone page can mute, but not unmute.
+
+**One search box**
+- **Ctrl+Alt+F** now finds open windows, programs, files and copied text on every PC. Before you type, it lists every open window. Enter goes to the window where it is, or brings it here if that PC isn't on a screen.
+
 **Safer updates**
 - **Go back.** Each update keeps the version before it. **Back to** in Settings puts every PC back, and that version won't install itself again. It appears from the next update on.
 - **Try versions early**, in Settings, gets versions that are still being tried out. Everyone else only gets the ones that held up.

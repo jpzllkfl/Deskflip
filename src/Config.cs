@@ -171,7 +171,7 @@ namespace DeskFlip
                 else if (kl == "pairing") c.PairingCode = Unprotect(v, scope);
                 else if (kl == "identity") c.IdentityKey = Unprotect(v, scope);
                 else if (kl == "trust_until") long.TryParse(v, out c.TrustUntil);
-                else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (x.Length > 3 && x[3].Trim() != "") f.When = x[3].Trim()[0]; if (x.Length > 4) long.TryParse(x[4], out f.Until); if (x.Length > 5 && int.TryParse(x[5], out n)) f.Vol = Math.Max(0, Math.Min(100, n)); f.Mute = x.Length > 6 && x[6].Trim() == "mute"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
+                else if (kl.StartsWith("allow.")) { string[] x = v.Split('|'); Friend f = new Friend(); f.Name = CleanName(x[0]); if (x.Length > 1) f.Deny = x[1].Trim(); f.Hear = x.Length > 2 && x[2].Trim() == "hear"; if (x.Length > 3 && x[3].Trim() != "") f.When = x[3].Trim()[0]; if (x.Length > 4) long.TryParse(x[4], out f.Until); if (x.Length > 5 && int.TryParse(x[5], out n)) f.Vol = Math.Max(0, Math.Min(100, n)); f.Mute = x.Length > 6 && x[6].Trim() == "mute"; f.Calls = x.Length > 7 && x[7].Trim() == "calls"; if (kl.Length == 70) c.Friends[kl.Substring(6)] = f; }
                 else if (kl.StartsWith("block.")) { if (kl.Length == 70) c.Blocked[kl.Substring(6)] = CleanName(v); }
                 else if (kl == "phone") c.PhoneOn = Yes(v);
                 else if (kl == "phone_sees") c.PhoneSees = Yes(v);
@@ -277,7 +277,7 @@ namespace DeskFlip
             b.AppendLine("identity = " + Protect(IdentityKey, scope));
             if (TrustUntil > DateTime.UtcNow.Ticks) b.AppendLine("trust_until = " + TrustUntil);
             b.AppendLine("; PCs that may connect, by the key each one proves it has. Change these in the app.");
-            foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Friends)) b.AppendLine("allow." + f.Key + " = " + f.Value.Name + " | " + f.Value.Deny + " | " + (f.Value.Hear ? "hear" : "") + " | " + f.Value.When + " | " + f.Value.Until + " | " + f.Value.Vol + " | " + (f.Value.Mute ? "mute" : ""));
+            foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Friends)) b.AppendLine("allow." + f.Key + " = " + f.Value.Name + " | " + f.Value.Deny + " | " + (f.Value.Hear ? "hear" : "") + " | " + f.Value.When + " | " + f.Value.Until + " | " + f.Value.Vol + " | " + (f.Value.Mute ? "mute" : "") + (f.Value.Calls ? " | calls" : ""));
             foreach (KeyValuePair<string, string> f in new Dictionary<string, string>(Blocked)) b.AppendLine("block." + f.Key + " = " + f.Value);
             foreach (KeyValuePair<string, List<Wire>> p in KnownPeers) b.AppendLine("peer." + p.Key + " = " + Wire.Join(p.Value));
             lock (Macs) foreach (KeyValuePair<string, string> m in Macs) b.AppendLine("mac." + m.Key + " = " + m.Value);

@@ -3,7 +3,7 @@ name: Sound
 on:
   workflow_dispatch:
   push:
-    paths: ['src/Sound.cs', 'tests/SoundTest.cs', '.github/workflows/sound.yml']
+    paths: ['src/Sound.cs', 'src/Calls.cs', 'tests/SoundTest.cs', '.github/workflows/sound.yml']
 permissions:
   contents: read
 jobs:

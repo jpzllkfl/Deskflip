@@ -18,7 +18,7 @@ namespace DeskFlip
 
     class Friend
     {
-        public string Name = "", Deny = ""; public bool Hear, Mute; public int Vol = 100;
+        public string Name = "", Deny = ""; public bool Hear, Mute, Calls; public int Vol = 100;
         // When it may connect: a always, w weekdays 8 to 6, e evenings and weekends, n this network only, k ask every time.
         public char When = 'a'; public long Until;      // for a visitor: UTC ticks, 0 for good
         public bool Open(DateTime now, bool tail) { bool end = now.DayOfWeek == DayOfWeek.Saturday || now.DayOfWeek == DayOfWeek.Sunday, work = !end && now.Hour >= 8 && now.Hour < 18; return (Until == 0 || now.ToUniversalTime().Ticks < Until) && (When == 'w' ? work : When == 'e' ? !work : When != 'n' || !tail); }

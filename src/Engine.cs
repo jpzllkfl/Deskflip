@@ -237,10 +237,10 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19, Notices_ = 20, Peek_ = 21; public Pads Pads; public Webcam Webcam; public Action Glow; public Action ShowHistory, ShowFind;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19, Notices_ = 20, Peek_ = 21, Mute_ = 22; public Pads Pads; public Webcam Webcam; public Action Glow; public Action ShowHistory, ShowFind;
         public void Do(int code)
         {
-            if (code < Picker) { RunSceneAsync(code); return; } if (code == Peek_) { PeekStart(); return; } if (code > Notices_) return;
+            if (code < Picker) { RunSceneAsync(code); return; } if (code == Peek_) { PeekStart(); return; } if (code == Mute_) { MuteAll(!Sound.Muted); return; } if (code > Notices_) return;
             Post(delegate
             {
                 if (!Cfg.KeyboardHere) { foreach (Peer p in Near()) if (p.KeyboardHere) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); return; } }
@@ -793,6 +793,8 @@ namespace DeskFlip
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
                 case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
                 case Msg.Peek: { int w = r.ReadInt32(); string to = Config.CleanName(r.ReadString()); int at = r.ReadInt32(); OnPeek(p, w, to, at); return; }
+                case Msg.Call: Sound.Called(p, r.ReadBoolean()); return;
+                case Msg.Mute: OnMute(r.ReadByte()); return;
                 case Msg.Work: { byte w = r.ReadByte(); OnWork(p, w, r.ReadInt32()); return; }
                 case Msg.WebUsed: if (Links != null) Links.Heard(p, r.ReadInt64()); return;
                 case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); Later.Do(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
@@ -869,7 +871,7 @@ namespace DeskFlip
         {
             switch (t)
             {
-                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: case Msg.Link: case Msg.Work: return May.Control;
+                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: case Msg.Link: case Msg.Work: case Msg.Mute: return May.Control;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: case Msg.DeskAsk: case Msg.AppsAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore: case Msg.WinSize: case Msg.WinAsk: return May.Windows;
                 case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: case Msg.Find: case Msg.Fetch: return May.Files;
                 case Msg.Hear: return May.Hear;
@@ -887,7 +889,7 @@ namespace DeskFlip
             if (!Gate) return true;
             // Nobody has signed in. Type, click and look, but nothing that could start a program as the system account.
             if (t == Msg.PutWin) { long at = r.BaseStream.Position, h = r.ReadInt64(); r.BaseStream.Position = at; return h < 0 && h >= -16; }
-            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || t == Msg.Link || t == Msg.Work || t == Msg.Peek || need == May.Files || need == May.Hear);
+            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || t == Msg.Link || t == Msg.Work || t == Msg.Peek || t == Msg.Mute || need == May.Files || need == May.Hear);
         }
         readonly Dictionary<string, int> touched = new Dictionary<string, int>(); readonly HashSet<string> shown = new HashSet<string>();
 

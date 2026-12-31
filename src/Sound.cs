@@ -7,17 +7,17 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    class Sound
+    partial class Sound
     {
         public const int Rate = 48000, Step = 480;     // 10 ms, two channels
         readonly Engine eng; readonly object gate = new object();
         readonly Dictionary<string, Player> players = new Dictionary<string, Player>(); readonly Dictionary<string, Peer> listeners = new Dictionary<string, Peer>(); bool recording; volatile bool stop;
-        public Sound(Engine e) { eng = e; }
-        public void Stop() { stop = true; if (silenced) try { Speakers(false); } catch { } lock (gate) { foreach (Player p in players.Values) p.Stop(); players.Clear(); listeners.Clear(); } }
+        public Sound(Engine e) { eng = e; if (e == null) return; Thread t = new Thread(Watch); t.IsBackground = true; t.Name = "calls"; t.Start(); }
+        public void Stop() { stop = true; if (Muted) try { Mics(false, false); } catch { } if (silenced) try { Speakers(false); } catch { } lock (gate) { foreach (Player p in players.Values) p.Stop(); players.Clear(); listeners.Clear(); } }
 
         // ---- choosing whose sound plays here
 
-        public void Joined(Peer p) { Friend f = eng.Trust.Of(p.Id); if (f != null && f.Hear) Tell(p, true, f.Mute); }
+        public void Joined(Peer p) { Friend f = eng.Trust.Of(p.Id); if (f != null && f.Hear) Tell(p, true, f.Mute); if (call != "") Say(p); if (Muted && eng.Cfg.KeyboardHere) { Packet k = new Packet(Msg.Mute); k.W.Write((byte)1); p.Send(k); } }
         static void Tell(Peer p, bool on, bool hush) { Packet k = new Packet(Msg.Hear); k.W.Write(on); k.W.Write(hush); p.Send(k); }
         public void Hear(string key, bool on)
         {
@@ -43,7 +43,7 @@ namespace DeskFlip
             Later.Do(delegate { try { if (want) { if (Speakers(true) == true) lock (gate) silenced = false; } else Speakers(false); } catch (Exception e) { Log.Write("Speakers: " + e.Message); } });      // muted already? then leave it that way later
         }
         public void Gone(Peer p) { try { GoneFrom(p); } finally { Quieten(); } }
-        void GoneFrom(Peer p) { lock (gate) { listeners.Remove(p.Id); Player x; if (players.TryGetValue(p.Id, out x)) { x.Stop(); players.Remove(p.Id); } if (players.TryGetValue("mic " + p.Id, out x)) { x.Stop(); players.Remove("mic " + p.Id); } } }
+        void GoneFrom(Peer p) { LeftCall(p); lock (gate) { listeners.Remove(p.Id); Player x; if (players.TryGetValue(p.Id, out x)) { x.Stop(); players.Remove(p.Id); } if (players.TryGetValue("mic " + p.Id, out x)) { x.Stop(); players.Remove("mic " + p.Id); } } }
 
         // Another PC wants to hear this one, or has heard enough.
         public void Asked(Peer p, bool on, bool quiet)
