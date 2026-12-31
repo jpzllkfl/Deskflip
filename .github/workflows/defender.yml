@@ -1,0 +1,26 @@
+# What Microsoft Defender makes of DeskFlip: today's build, the published release, and each part on its own.
+name: Defender
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/defender.yml', 'app.manifest', 'hand.manifest', 'build.cmd', 'Install.cmd']
+  schedule:
+    - cron: '23 13 * * *'       # detections change without the program changing
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        shell: cmd
+        run: |
+          call cam\build.cmd || exit /b 1
+          call build.cmd || exit /b 1
+      - name: Scan
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/defender.ps1
