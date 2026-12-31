@@ -3,7 +3,7 @@ name: Defender
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/defender.yml', 'app.manifest', 'hand.manifest', 'build.cmd', 'Install.cmd']
+    paths: ['.github/workflows/defender.yml', 'app.manifest', 'hand.manifest', 'build.cmd', 'Install.cmd', 'tests/defender*.ps1']
   schedule:
     - cron: '23 13 * * *'       # detections change without the program changing
 permissions:
@@ -24,3 +24,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tests/defender.ps1
+      - name: Install and use it with live protection and every company rule on
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tests/defender-live.ps1
