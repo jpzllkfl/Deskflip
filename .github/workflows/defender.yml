@@ -3,7 +3,7 @@ name: Defender
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/defender.yml', 'app.manifest', 'hand.manifest', 'build.cmd', 'Install.cmd', 'tests/defender*.ps1']
+    paths: ['.github/workflows/defender.yml', 'src/Update.cs', 'cam/**', 'app.manifest', 'hand.manifest', 'build.cmd', 'Install.cmd', 'tests/defender*.ps1']
   schedule:
     - cron: '23 13 * * *'       # detections change without the program changing
 permissions:

@@ -9,7 +9,7 @@ Puts a Mac on the same desk as your Windows PCs: switch a monitor to it, push th
 | Being the PC with the keyboard, or being used from one | Windows from another PC, shown here |
 | Switching monitors and brightness on Apple Silicon, through [m1ddc](https://github.com/waydabber/m1ddc) | Monitors on Intel Macs, and on the built-in HDMI port of some models |
 | Text, pictures and files on the clipboard, both ways | Unlocking from another PC |
-| Its windows and screens on your Windows PCs | A settings window |
+| Its windows and screens on your Windows PCs | |
 | Approving, removing and limiting PCs, and `deskflip update` | Updating by itself, because macOS makes you allow each new version again |
 
 ## Install

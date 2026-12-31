@@ -81,8 +81,14 @@ namespace DeskFlip
         {
             StringBuilder b = new StringBuilder(); foreach (Peer p in Net.All()) b.AppendLine("connected  " + p.Name + (p.KeyboardHere ? "  (keyboard)" : "")); foreach (Peer p in Trust.Waiting()) b.AppendLine("waiting    " + p.Name + "  " + (p.Id == "" ? "needs an update" : Trust.CompareWith(p))); foreach (Friend f in Cfg.Friends.Values) if (Net.Find(f.Name) == null) b.AppendLine("offline    " + f.Name); File.WriteAllText(Path.Combine(Config.Dir, "status.txt"), b.ToString());
             if (!File.Exists(Notes)) return; string[] l = File.ReadAllLines(Notes); File.Delete(Notes);
-            foreach (string s in l) { int i = s.IndexOf(' '); if (i < 1) continue; string c = s.Substring(0, i), a = s.Substring(i + 1).Trim(); if (c == "allow") foreach (Peer p in Trust.Waiting()) if (Same(p.Name, a)) Trust.Allow(p); if (c == "windows" && views != null) views.Pick(); if (c == "layout") Hot(a == "home" ? 0 : a.Length == 1 && a[0] >= '1' && a[0] <= '9' ? a[0] - '0' : -1); if (c == "remove") foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Cfg.Friends)) if (Same(f.Value.Name, a)) { Trust.Remove(f.Key, a); foreach (Peer p in Net.All()) if (p.Id == f.Key) p.Close(); } }
+            foreach (string s in l) { int i = s.IndexOf(' '); if (i > 0) Asked(s.Substring(0, i), s.Substring(i + 1).Trim()); }
         }
+        void Asked(string c, string a)
+        {
+            if (c == "settings") { if (page == null) page = new Page(this); x.Open(page.Url()); return; }
+            if (c == "allow") foreach (Peer p in Trust.Waiting()) if (Same(p.Name, a)) Trust.Allow(p); if (c == "windows" && views != null) views.Pick(); if (c == "layout") Hot(a == "home" ? 0 : a.Length == 1 && a[0] >= '1' && a[0] <= '9' ? a[0] - '0' : -1); if (c == "remove") foreach (KeyValuePair<string, Friend> f in new Dictionary<string, Friend>(Cfg.Friends)) if (Same(f.Value.Name, a)) { Trust.Remove(f.Key, a); foreach (Peer p in Net.All()) if (p.Id == f.Key) p.Close(); }
+        }
+        Page page; public void Run(string c, string a) { Asked(c, a); }
 
         bool Near(Peer p) { foreach (Wire a in p.Wires) foreach (Wire b in Cfg.Wires) if (a.Serial == b.Serial && a.Serial != "") return true; return false; }
         void On(Peer p, Msg t, BinaryReader r)
@@ -213,12 +219,12 @@ namespace DeskFlip
         {
             string c = a.Length > 0 ? a[0] : "help"; Directory.CreateDirectory(Config.Dir); chmod(Config.Dir, 448); string rest = a.Length > 1 ? string.Join(" ", a, 1, a.Length - 1) : "";
             if (c == "setup") return Setup(rest); if (c == "status") { string f = Path.Combine(Config.Dir, "status.txt"); Console.Write(File.Exists(f) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(f)).TotalSeconds < 10 ? File.ReadAllText(f) : "DeskFlip isn't running. Start it with: " + StartIt + "\n"); return 0; }
-            if (c == "windows") rest = "now"; if (c == "allow" || c == "remove" || c == "layout" || c == "windows") { File.AppendAllText(LiteEngine.Notes, c + " " + rest + "\n"); Console.WriteLine("Asked."); return 0; }
+            if (c == "windows" || c == "settings" && rest != "file") rest = "now"; if (c == "allow" || c == "remove" || c == "layout" || c == "windows" || c == "settings" && rest == "now") { File.AppendAllText(LiteEngine.Notes, c + " " + rest + "\n"); Console.WriteLine("Asked."); return 0; }
             if (c == "run") Program.Introduce(a); if (c == "learn" || c == "run") { if (!Config.Exists) { Console.WriteLine("Run this first: deskflip setup"); return 1; } Config g = Config.Load(); chmod(Config.FilePath, 384); LiteEngine e = new LiteEngine(g); if (c == "learn") { Console.WriteLine(e.Learn()); return 0; } if (g.Wires.Count == 0) Log.Write(e.Learn()); e.Start(); Log.Write("Started " + Version + " as " + g.Name + " on " + OsName + ", inputs " + Wire.Join(g.Wires)); Thread.Sleep(Timeout.Infinite); }
             if (c == "update") { try { if (Fresh.Now(Console.WriteLine)) { Console.WriteLine(Program.Restart()); } return 0; } catch (Exception e) { Console.WriteLine(e.Message); return 1; } }
             if (c == "settings") { Console.WriteLine(Config.FilePath + "\nChange it, then restart DeskFlip."); Desktop().Open(Config.FilePath); return 0; }
             if (c == "selftest") return SelfTest();
-            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip windows       pick a window from another PC to show here\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip update        get the newest version\n  deskflip settings      open the settings file\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
+            Console.WriteLine("DeskFlip " + Version + " for " + OsName + "\n\n  deskflip setup         name this PC and pair it\n  deskflip run           run it (the service does this for you)\n  deskflip status        who's connected, and who's waiting\n  deskflip allow <pc>    let a waiting PC in\n  deskflip remove <pc>   cut one off\n  deskflip settings      open the settings in your browser\n  deskflip windows       pick a window from another PC to show here\n  deskflip layout 1      switch to a saved layout, 1 to 9, or home (on the PC with the keyboard)\n  deskflip update        get the newest version\n  deskflip settings      open the settings file\n  deskflip learn         read which inputs this PC is on again"); return c == "help" ? 0 : 1;
         }
         static int Setup(string code)
         {

@@ -25,7 +25,10 @@
 - **Does things by itself:** layouts by time of day or by program, and programs that always open on the screen you like.
 - **Shows every PC's notifications** in one list.
 - **Answers to your phone**, your voice, scripts and Stream Deck. The phone page is also a touchpad and keyboard.
-- **Updates itself.** One click updates every connected PC.
+- **Layouts bring their programs along**, open and in place, even after a restart.
+- **Finds anything**: a window, program, file or something you copied, on any PC, from one box.
+- **Calls follow you.** Your microphone and speakers connect when a call starts on another PC, and one key mutes them all.
+- **Updates itself**, on every connected PC, and goes back a version if you don't like it.
 
 ## Two kinds of PC
 
@@ -70,7 +73,9 @@ To remove it, run `Uninstall.cmd`.
 | `End` | Ctrl+Alt+Del on the PC you're using |
 | `V` | Clipboard history |
 | `N` | Notifications from your PCs |
-| `F` | Find a file on any PC |
+| `F` | Find a window, program, file or copied text on any PC |
+| `` ` `` | Hold it to see the other PC's screen |
+| `M` | Mute every microphone on every PC, or unmute them |
 | `S` | Copy a picture of this screen |
 | `O` | Open the link you copied on the other PC |
 | `Space` | Say what you want, like "dim the screens" |

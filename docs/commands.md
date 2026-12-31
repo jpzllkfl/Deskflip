@@ -12,6 +12,10 @@ It prints the result and exits with 0 if it worked, 1 if not. DeskFlip has to be
 |---|---|---|
 | `layout 1` to `layout 9`, or `layout Work` | Switches to a saved layout, by number or name | Yes |
 | `home` | Every screen to the PC with the keyboard | Yes |
+| `keep 2`, `unkeep 2` | Layout 2 brings its programs and windows back from now on, or stops doing that | No |
+| `mute` | Mutes every microphone on every PC | Yes |
+| `unmute` | Turns them on again | No |
+| `undo` | Goes back to the DeskFlip version from before the last update, on this PC | No |
 | `report` | Puts a report of what happened lately on the desktop, for when something goes wrong | No |
 | `show Work left` | Puts a PC on one screen: left, right, top, bottom or a number | Yes |
 | `brightness 40`, `contrast 60` | Sets every monitor, 0 to 100 | Yes |

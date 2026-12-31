@@ -51,6 +51,8 @@ jobs:
         shell: pwsh
         run: |
           if ([Reflection.Assembly]::LoadFile("$pwd\out\DeskFlip.exe").GetManifestResourceNames() -notcontains 'DeskFlipCam.dll') { throw 'The camera part is missing from DeskFlip.exe' } else { 'The camera part is in' }
+          # Every part names the same product and version, as code signing asks
+          $want = [regex]::Match((Get-Content src/Update.cs -Raw), 'Version = "([\d.]+)"').Groups[1].Value; foreach ($f in 'DeskFlip.exe', 'DeskFlipHand.exe', 'DeskFlipCam.dll') { $i = (Get-Item out/$f).VersionInfo; "$f $($i.ProductName) $($i.ProductVersion)"; if ($i.ProductName -ne 'DeskFlip' -or $i.ProductVersion -notlike "$want*") { throw "$f doesn't say it's DeskFlip $want" } }
           New-Item pack -ItemType Directory | Out-Null
           Copy-Item out/DeskFlip.exe, out/DeskFlipHand.exe, Install.cmd, Uninstall.cmd, 'docs/Read me.txt' pack
           Compress-Archive pack/* DeskFlip.zip

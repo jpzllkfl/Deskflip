@@ -8,9 +8,9 @@ It runs on **Wayland and X11**, on Arch and what's built on it (CachyOS, Endeavo
 
 | Works | Not yet |
 |---|---|
-| Switching monitors, brightness and contrast | A settings window |
-| Being the PC with the keyboard, or being used from one | Unlocking from another PC |
-| Text, pictures and files on the clipboard, both ways | Dragging a window across the gap to another PC |
+| Switching monitors, brightness and contrast | Unlocking from another PC |
+| Being the PC with the keyboard, or being used from one | Dragging a window across the gap to another PC |
+| Text, pictures and files on the clipboard, both ways | |
 | Windows and screens from your other PCs, shown here | |
 | Its own windows and screens on the others: KDE Plasma on Wayland, or any desktop on X11 | The same from GNOME, Hyprland, Sway and others on Wayland |
 | Approving, removing and limiting PCs, and updating by itself | |
@@ -39,7 +39,13 @@ If a firewall is on, open TCP and UDP port 47800 to your own network. If a monit
 
 With the keyboard here, the shortcuts are the same as on Windows: Ctrl+Alt with 1 to 9, Home, Page Up and Page Down.
 
-`deskflip status` shows who's connected, and `deskflip help` lists the rest. Settings are in `~/.config/DeskFlip/deskflip.ini`, and the log is beside them.
+`deskflip status` shows who's connected, and `deskflip help` lists the rest. 
+
+## Settings
+
+Run `deskflip settings`, or right-click DeskFlip in the menu and choose **Settings**. A page opens in your browser where you allow, limit and remove PCs, switch layouts and change settings. Only this PC can reach it, and only the tab that opened it can use it.
+
+Everything is also in `~/.config/DeskFlip/deskflip.ini`, with the log beside it.
 
 ## Build
 

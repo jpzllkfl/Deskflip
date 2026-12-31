@@ -17,6 +17,9 @@
 **One search box**
 - **Ctrl+Alt+F** now finds open windows, programs, files and copied text on every PC. Before you type, it lists every open window. Enter goes to the window where it is, or brings it here if that PC isn't on a screen.
 
+**Linux and Mac**
+- **Settings.** Run `deskflip settings`, or on Linux right-click DeskFlip in the menu. A page opens where you allow, limit and remove PCs, switch layouts and change settings. Only that PC can reach it, only from the tab it opened in.
+
 **Safer updates**
 - **Go back.** Each update keeps the version before it. **Back to** in Settings puts every PC back, and that version won't install itself again. It appears from the next update on.
 - **Try versions early**, in Settings, gets versions that are still being tried out. Everyone else only gets the ones that held up.
