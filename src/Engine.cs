@@ -207,7 +207,7 @@ namespace DeskFlip
         {
             if (!Cfg.KeyboardHere) return;
             Packet k = new Packet(Msg.Scenes);
-            lock (Cfg.Scenes) { k.W.Write(Cfg.Scenes.Count); foreach (KeyValuePair<int, string> s in Cfg.Scenes) { k.W.Write(s.Key); k.W.Write(s.Value); } }
+            lock (Cfg.Scenes) { k.W.Write(Cfg.Scenes.Count); foreach (KeyValuePair<int, string> s in Cfg.Scenes) { k.W.Write(s.Key); k.W.Write(s.Value); } } lock (Cfg.Kept) { k.W.Write(Cfg.Kept.Count); foreach (int n in Cfg.Kept.Keys) k.W.Write(n); }
             foreach (Peer p in Near()) p.Send(k);
             if (PeersChanged != null) PeersChanged();
         }
@@ -232,7 +232,7 @@ namespace DeskFlip
                 if (n == 0) { Apply(Cfg.Name); return; }
                 string spec;
                 lock (Cfg.Scenes) if (!Cfg.Scenes.TryGetValue(n, out spec)) return;
-                Apply(spec);
+                Apply(spec); OpenWork(n);
             });
         }
 
@@ -324,7 +324,7 @@ namespace DeskFlip
                 Peer h = Host();
                 if (h != null) { Packet k = new Packet(Msg.SaveScene); k.W.Write(n); k.W.Write(spec); h.Send(k); return; }
                 if (n < 1 || n > 9) return;
-                if (spec.Trim() == "") { lock (Cfg.Scenes) Cfg.Scenes.Remove(n); Cfg.Save(); SendScenes(); return; }
+                bool kept; lock (Cfg.Kept) kept = Cfg.Kept.Remove(n); if (kept) SendWork(0, n); if (spec.Trim() == "") { lock (Cfg.Scenes) Cfg.Scenes.Remove(n); Cfg.Save(); SendScenes(); return; }
                 string[] w = spec.Split('|'); for (int i = 0; i < w.Length; i++) w[i] = Config.CleanName(w[i]);
                 lock (Cfg.Scenes) Cfg.Scenes[n] = Array.TrueForAll(w, delegate(string x) { return Same(x, w[0]); }) ? w[0] : string.Join(" | ", w);
                 Cfg.Save(); SendScenes(); Tell("Saved", "That layout is on number " + n + " now.");
@@ -793,6 +793,7 @@ namespace DeskFlip
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
                 case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
                 case Msg.Peek: { int w = r.ReadInt32(); string to = Config.CleanName(r.ReadString()); int at = r.ReadInt32(); OnPeek(p, w, to, at); return; }
+                case Msg.Work: { byte w = r.ReadByte(); OnWork(p, w, r.ReadInt32()); return; }
                 case Msg.WebUsed: if (Links != null) Links.Heard(p, r.ReadInt64()); return;
                 case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); Later.Do(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
                 case Msg.Find: OnFind(p, r.ReadString()); return;
@@ -845,6 +846,7 @@ namespace DeskFlip
                 {
                     SortedDictionary<int, string> d = new SortedDictionary<int, string>();
                     for (int n = r.ReadInt32(); n > 0 && d.Count < 9; n--) { int i = r.ReadInt32(); d[i] = r.ReadString(); }
+                    Dictionary<int, string> w = new Dictionary<int, string>(); if (r.BaseStream.Length - r.BaseStream.Position >= 4) for (int n = r.ReadInt32(); n > 0 && w.Count < 9; n--) w[r.ReadInt32()] = ""; hostKept = w;
                     hostScenes = d; if (PeersChanged != null) PeersChanged(); return;
                 }
                 case Msg.WinCursor: PortalHost.CursorId = r.ReadInt32(); return;
@@ -867,7 +869,7 @@ namespace DeskFlip
         {
             switch (t)
             {
-                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: case Msg.Link: return May.Control;
+                case Msg.Key: case Msg.Move: case Msg.Button: case Msg.Wheel: case Msg.Sas: case Msg.Vouch: case Msg.Revoke: case Msg.NewCode: case Msg.Claim: case Msg.Scene: case Msg.Spec: case Msg.SaveScene: case Msg.Run: case Msg.Act: case Msg.Bring: case Msg.Cross: case Msg.Power: case Msg.Level: case Msg.Link: case Msg.Work: return May.Control;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: case Msg.DeskAsk: case Msg.AppsAsk: case Msg.WinMouse: case Msg.WinButton: case Msg.WinWheel: case Msg.WinKey: case Msg.WinFocus: case Msg.WinHome: case Msg.WinRestore: case Msg.WinSize: case Msg.WinAsk: return May.Windows;
                 case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: case Msg.Find: case Msg.Fetch: return May.Files;
                 case Msg.Hear: return May.Hear;
@@ -885,7 +887,7 @@ namespace DeskFlip
             if (!Gate) return true;
             // Nobody has signed in. Type, click and look, but nothing that could start a program as the system account.
             if (t == Msg.PutWin) { long at = r.BaseStream.Position, h = r.ReadInt64(); r.BaseStream.Position = at; return h < 0 && h >= -16; }
-            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || t == Msg.Link || need == May.Files || need == May.Hear);
+            return !(t == Msg.CloseWin || t == Msg.RaiseWin || t == Msg.Launch || t == Msg.DeskAsk || t == Msg.AppsAsk || t == Msg.Vouch || t == Msg.Revoke || t == Msg.NewCode || t == Msg.Update || t == Msg.Power || t == Msg.Level || t == Msg.Link || t == Msg.Work || t == Msg.Peek || need == May.Files || need == May.Hear);
         }
         readonly Dictionary<string, int> touched = new Dictionary<string, int>(); readonly HashSet<string> shown = new HashSet<string>();
 

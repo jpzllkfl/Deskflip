@@ -649,6 +649,12 @@ namespace DeskFlip
         interface IPropertyStore { void GetCount(out uint n); void GetAt(uint i, out PKEY k); void GetValue(ref PKEY k, out PROPVARIANT v); void SetValue(ref PKEY k, ref PROPVARIANT v); void Commit(); }
         [DllImport("shell32.dll")] static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid iid, out IPropertyStore s);
 
+        public static string AppId(IntPtr h)
+        {
+            IPropertyStore s = null; PROPVARIANT v = new PROPVARIANT();
+            try { Guid g = typeof(IPropertyStore).GUID; if (SHGetPropertyStoreForWindow(h, ref g, out s) != 0) return ""; PKEY k = new PKEY(); k.Id = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.Pid = 5; s.GetValue(ref k, out v); return v.vt == 31 && v.p != IntPtr.Zero ? Marshal.PtrToStringUni(v.p) : ""; }
+            catch { return ""; } finally { if (v.vt == 31 && v.p != IntPtr.Zero) Marshal.FreeCoTaskMem(v.p); if (s != null) try { Marshal.ReleaseComObject(s); } catch { } }
+        }
         public static void SetAppId(IntPtr h, string id)
         {
             try

@@ -15,7 +15,7 @@ namespace DeskFlip
 {
     partial class Engine
     {
-        public const string Help = "layout 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | camera <pc>|off | pad <pc>|off | notifications | listen | status";
+        public const string Help = "layout 1-9 | keep 1-9 | unkeep 1-9 | home | show <pc> <screen> | desk | find | history | shot | lock [pc] | sleep [pc] | restart [pc] | off [pc] | wake <pc> | brightness 0-100 | contrast 0-100 | dim | copy <text> | open <web address> [on <pc>] | mic <pc>|off | camera <pc>|off | pad <pc>|off | notifications | listen | status";
         static readonly string[] safe = { "layout", "home", "show", "lock", "sleep", "wake", "brightness", "contrast", "dim", "copy", "status" };
         // What a phone may ask for: nothing that shuts a PC down, opens a window or reads anything back but the status.
         public static bool PhoneMay(string line) { return Array.IndexOf(safe, (line ?? "").Trim().Split(' ')[0].ToLowerInvariant()) >= 0; }
@@ -29,6 +29,7 @@ namespace DeskFlip
                 case "layout": if (!int.TryParse(a, out n)) foreach (KeyValuePair<int, string> k in SceneList()) if (string.Equals(k.Value, a, StringComparison.OrdinalIgnoreCase)) n = k.Key; if (n < 1 || n > 9) return "Say which layout, 1 to 9, or its name."; if (!SceneList().Exists(delegate(KeyValuePair<int, string> k) { return k.Key == n; })) return "There's no layout " + n + "."; Do(n); return "ok";
                 case "home": Do(0); return "ok";
                 case "report": Report(); return "ok";
+                case "keep": case "unkeep": if (!int.TryParse(a, out n) || !(Host() != null || HasScene(n))) return "Say which saved layout, 1 to 9."; KeepWindows(n, c == "keep"); return "ok";
                 case "undo": if (Updater.Before == "" || UpdateAsked == null) return "There's no earlier version on this PC."; UpdateAsked(Updater.Before); return "ok " + Updater.Before;
                 case "show":
                 {

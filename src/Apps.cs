@@ -13,7 +13,7 @@ using System.Threading;
 
 namespace DeskFlip
 {
-    class App { public string Pc, Name, Id; public byte[] Icon = new byte[0]; }
+    class App { public string Pc, Name, Id, Exe = ""; public byte[] Icon = new byte[0]; }
 
     static class Apps
     {
@@ -34,11 +34,27 @@ namespace DeskFlip
                 });
                 t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); t.Join(30000);
                 l = new List<App>(l);
+#if SIM
+                foreach (string x in new string[] { "notepad", "winemine" }) { App a = new App(); a.Name = x; a.Id = a.Exe = "C:\\windows\\system32\\" + x + ".exe"; l.Add(a); }
+#endif
                 l.Sort(delegate(App a, App b) { return StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name); });
                 cache = l; at = DateTime.UtcNow; return l;
             }
         }
         public static bool Known(string id) { foreach (App a in All()) if (a.Id == id) return true; return false; }
+
+        // Which of them a window belongs to. Nothing if it isn't in the Start menu.
+        public static string IdOf(IntPtr h, string exe, List<App> all)
+        {
+            foreach (string id in new string[] { Shell.AppId(h), Packaged(h) }) if (id != "") foreach (App a in all) if (string.Equals(a.Id, "shell:AppsFolder\\" + id, StringComparison.OrdinalIgnoreCase)) return a.Id;
+            if (exe != "") foreach (App a in all) if (string.Equals(a.Exe != "" ? a.Exe : a.Id, exe, StringComparison.OrdinalIgnoreCase)) return a.Id; return "";
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern int GetApplicationUserModelId(IntPtr p, ref int n, StringBuilder s);
+        static string Packaged(IntPtr h)
+        {
+            uint pid; Native.GetWindowThreadProcessId(h, out pid); IntPtr p = Native.OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return "";
+            try { StringBuilder s = new StringBuilder(512); int n = 512; return GetApplicationUserModelId(p, ref n, s) == 0 ? s.ToString() : ""; } catch { return ""; } finally { Native.CloseHandle(p); }
+        }
 
         static object Get(object o, string name) { return o.GetType().InvokeMember(name, BindingFlags.GetProperty, null, o, null); }
         static object Call(object o, string name, params object[] a) { return o.GetType().InvokeMember(name, BindingFlags.InvokeMethod, null, o, a); }
@@ -54,7 +70,7 @@ namespace DeskFlip
             {
                 object it = Call(items, "Item", i); string name = Get(it, "Name") as string, path = Get(it, "Path") as string;
                 if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(path) || Junk(name) || path.StartsWith("http")) continue;
-                App a = new App(); a.Name = name; a.Id = "shell:AppsFolder\\" + path; l.Add(a);
+                App a = new App(); a.Name = name; a.Id = "shell:AppsFolder\\" + path; try { a.Exe = Call(it, "ExtendedProperty", "System.Link.TargetParsingPath") as string ?? ""; } catch { } l.Add(a);
             }
         }
         static void FromFolders(List<App> l)

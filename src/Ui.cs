@@ -376,8 +376,15 @@ namespace DeskFlip
                 int n = s.Key; RectangleF r = R(L + at_ % 3 * (bw + 12), y + at_ / 3 * (bh + 10), bw, bh); at_++; string[] who = s.Value.Split('|'); for (int j = 0; j < who.Length; j++) who[j] = who[j].Trim();
                 int st = Click_("scene" + n, r, delegate { Number(n); }, 12); bool hot = st > 0 || IsHover("del" + n); Box(r, Glide("sc" + n, Theme.Panel, Theme.Raised, hot), 12, Theme.Line);
                 string[] show = who; if (who.Length == 1) { show = new string[w.Length]; for (int j = 0; j < show.Length; j++) show[j] = who[0]; }
-                Text_(n.ToString(), R(r.X + 14, r.Y, 18, bh), 13.5f, Theme.Faint, true); Desk(R(r.X + 36, r.Y + bh / 2 - 8, 40, 16), show); Text_(who.Length == 1 ? who[0] : string.Join(" + ", who), R(r.X + 86, r.Y, bw - (hot ? 122 : 94), bh), 13.5f, Theme.Text, true);
+                Text_(n.ToString(), R(r.X + 14, r.Y, 18, bh), 13.5f, Theme.Faint, true); Desk(R(r.X + 36, r.Y + bh / 2 - 8, 40, 16), show); bool with = eng.KeepsWindows(n); Text_(who.Length == 1 ? who[0] : string.Join(" + ", who), R(r.X + 86, r.Y, bw - (hot || with ? 122 : 94), bh), 13.5f, Theme.Text, true); if (with && !hot) Glyph("grid", r.Right - 28, r.Y + bh / 2 - 7, 14, Theme.Muted);
                 if (hot) { RectangleF d = R(r.Right - 34, r.Y + bh / 2 - 13, 26, 26); int s3 = Click_("del" + n, d, delegate { eng.SaveScene(n, ""); }); Glyph("x", d.X + 6, d.Y + 6, 14, s3 > 0 ? Theme.Text : Theme.Muted); }
+            }
+            foreach (KeyValuePair<int, string> s in sc)
+            {
+                // The layout that's on the screens right now can bring its windows along.
+                if (!Theme.Same(s.Value, mine) || string.Join("|", live) != string.Join("|", w)) continue; int n = s.Key; bool on = eng.KeepsWindows(n); float yy = y + ((at_ + (known ? 0 : 1)) + 2) / 3 * (bh + 10) + 4; if (yy + 58 > H - 8) break;
+                Surface(R(L, yy, PW, 58)); Switch_(R(L, yy, PW, 58), "Bring back programs and windows with layout " + n, on ? "Opens what's missing and puts every window where it is now, on each PC" : "What's open now and where, on each PC, and how bright the screens are", on, true, delegate { eng.KeepWindows(n, !on); });
+                if (on) ButtonAt("Save again", L + PW - 180, yy + 11, delegate { eng.KeepWindows(n, true); }); break;
             }
             if (!known && free > 0) { RectangleF r = R(L + at_ % 3 * (bw + 12), y + at_ / 3 * (bh + 10), bw, bh); int st = Click_("save", r, delegate { eng.SaveScene(free, string.Join(" | ", Want())); }, 12); Box(r, Theme.Back, 12, Glide("save", Theme.Line, Theme.Muted, st > 0)); Glyph("plus", r.X + 14, r.Y + bh / 2 - 7, 14, Theme.Muted); Text_("Save this layout as " + free, R(r.X + 38, r.Y, bw - 46, bh), 13.5f, Theme.Muted, true); }
         }
@@ -567,8 +574,8 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
         void Shortcuts(float y)
         {
             string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "N", "Notifications from your PCs", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "` ~", "Hold it to see the other PC's screen, let go to be back", "O", "Open the link you copied on the other PC", "Space", "Say what you want, like \"dim the screens\"", "Drag", "Move a window from another PC, from anywhere in it" };
-            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 36; Surface(R(L, y, PW, k.Length / 2 * h));
-            for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 4.5f); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
+            Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 34; Surface(R(L, y, PW, k.Length / 2 * h));
+            for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 3.5f); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
             Text_("The mouse works too: rest it on the top edge of any screen for the dock.", R(L, y + k.Length / 2 * h + 14, PW, 24), 13, Theme.Muted);
         }
 

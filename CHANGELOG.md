@@ -6,6 +6,10 @@
 - Hold **Ctrl+Alt** and the key above Tab, and the other PC's screen lies over the one you're on. Let go and it's gone. No monitor switches and no window moves.
 - If that PC has no picture because its monitors are on another input and turned it off, it says so.
 
+**Layouts that bring their programs along**
+- Switch it on under the saved layouts on the Screens page. Pressing that layout then opens what's missing and puts every window back where it was, on each PC, with the same one on top and the same brightness. It works after a restart too.
+- Each PC keeps its own list, opens only what's in its own Start menu, and writes down no window titles. A browser opens with whatever tabs it brings back by itself.
+
 **Safer updates**
 - **Go back.** Each update keeps the version before it. **Back to** in Settings puts every PC back, and that version won't install itself again. It appears from the next update on.
 - **Try versions early**, in Settings, gets versions that are still being tried out. Everyone else only gets the ones that held up.

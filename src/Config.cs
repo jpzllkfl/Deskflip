@@ -101,7 +101,7 @@ namespace DeskFlip
         public System.Drawing.Rectangle[] Place = new System.Drawing.Rectangle[0];      // where each shared monitor sits on the desk, as Windows last saw them all
         // Settings an administrator has fixed, from the registry. They win over the file and can't be changed in the app.
         public readonly HashSet<string> Fixed = new HashSet<string>();
-        public SortedDictionary<int, string> Scenes = new SortedDictionary<int, string>();
+        public SortedDictionary<int, string> Scenes = new SortedDictionary<int, string>(), Kept = new SortedDictionary<int, string>();      // Kept: layouts that bring their windows along, with brightness and contrast
         public Dictionary<string, List<Wire>> KnownPeers = new Dictionary<string, List<Wire>>(StringComparer.OrdinalIgnoreCase);
 
         public static bool Exists { get { return File.Exists(FilePath); } }
@@ -205,6 +205,7 @@ namespace DeskFlip
                 else if (kl == "peers") { foreach (string p in v.Split(',')) if (p.Trim() != "") c.Peers.Add(p.Trim()); }
                 else if (kl == "inputs") c.Wires = Wire.Parse(v);
                 else if (kl.StartsWith("scene.")) { if (int.TryParse(kl.Substring(6), out n) && n >= 1 && n <= 9 && v != "") c.Scenes[n] = v; }
+                else if (kl.StartsWith("windows.")) { if (int.TryParse(kl.Substring(8), out n) && n >= 1 && n <= 9) c.Kept[n] = v; }
                 else if (kl.StartsWith("peer.")) c.KnownPeers[k.Substring(5)] = Wire.Parse(v);
         }
 
@@ -246,6 +247,7 @@ namespace DeskFlip
             b.AppendLine("; Scenes, used on the keyboard PC. One name puts that PC on its monitors.");
             b.AppendLine("; Two names split them, left | right.");
             lock (Scenes) foreach (KeyValuePair<int, string> s in Scenes) b.AppendLine("scene." + s.Key + " = " + s.Value);
+            lock (Kept) foreach (KeyValuePair<int, string> s in Kept) b.AppendLine("windows." + s.Key + " = " + s.Value);
             b.AppendLine();
             b.AppendLine("; This PC's cables, left to right, as monitor:input.");
             b.AppendLine("; 15 = DisplayPort 1, 16 = DisplayPort 2, 17 = HDMI 1, 18 = HDMI 2, 27 = USB-C on many Dells.");

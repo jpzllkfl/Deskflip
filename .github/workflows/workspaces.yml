@@ -1,0 +1,20 @@
+# A saved layout brings its programs and windows back.
+name: Workspaces
+on:
+  workflow_dispatch:
+  push:
+    paths: ['src/Work.cs', 'src/Apps.cs', 'tests/work.ps1', '.github/workflows/workspaces.yml']
+permissions:
+  contents: read
+jobs:
+  workspaces:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        shell: cmd
+        run: call build.cmd
+      - name: Save, disturb, bring back
+        shell: pwsh
+        run: ./tests/work.ps1
