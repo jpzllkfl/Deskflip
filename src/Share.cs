@@ -55,7 +55,7 @@ namespace DeskFlip
 
         public bool Lends(string pc) { lock (gate) foreach (Pin p in pins.Values) if (Layout.Same(p.To, pc)) return true; return false; }
         public WindowShare(Engine e) { eng = e; }
-        public void Start() { Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "windows"; t.Start(); }
+        public void Start() { Thread t = new Thread(Loop); t.IsBackground = true; t.Name = "windows"; t.Start(); t = new Thread(Throws); t.IsBackground = true; t.Name = "throws"; t.Start(); }
         public void Stop() { stop = true; lock (gate) foreach (WindowStream s in streams.Values) s.Stop(); }
 
         static string Class(IntPtr h) { StringBuilder s = new StringBuilder(64); Native.GetClassName(h, s, 64); return s.ToString(); }

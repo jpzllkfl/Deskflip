@@ -274,11 +274,14 @@ namespace DeskFlip
         }
 
         [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
-        void Unpack(Load l)
+        public static string Downloads()
         {
             string home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"); Guid g = new Guid("374DE290-123F-4565-9164-39C4925E467B"); IntPtr p;
-            try { if (SHGetKnownFolderPath(ref g, 0, IntPtr.Zero, out p) == 0) { home = Marshal.PtrToStringUni(p); Marshal.FreeCoTaskMem(p); } } catch { }
-            home = Path.Combine(home, "From " + l.From); Directory.CreateDirectory(home);
+            try { if (SHGetKnownFolderPath(ref g, 0, IntPtr.Zero, out p) == 0) { home = Marshal.PtrToStringUni(p); Marshal.FreeCoTaskMem(p); } } catch { } return home;
+        }
+        void Unpack(Load l)
+        {
+            string home = Path.Combine(Downloads(), "From " + l.From); Directory.CreateDirectory(home);
             foreach (string f in l.Paths)
             {
                 string name = Path.GetFileNameWithoutExtension(f), ext = Path.GetExtension(f), d = Path.Combine(home, Path.GetFileName(f));

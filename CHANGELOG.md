@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.8.0
+
+**Throw a window**
+- Let go of a window while it's still moving fast, and it flies to the next screen that way, whichever PC that screen is showing. An ordinary drag stays where you put it. To turn it off, set `throw = no` in the settings file.
+
+**Send things from your phone**
+- Photos, files, links and text, to any PC you choose on the phone page. Files land in Downloads. A single photo can be pasted straight away too.
+- A link opens by itself over Tailscale. On plain Wi-Fi the PC asks first.
+- An iPhone can have it in its share menu. The page shows how, and makes a key that can send things and do nothing else.
+- Turn it off with **Send files here** on the Controls page.
+- When there's a call on any PC, the phone page says so and has a **Mute** button.
+
 ## 5.7.0
 
 **Peek**

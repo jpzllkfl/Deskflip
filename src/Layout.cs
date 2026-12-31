@@ -72,6 +72,20 @@ namespace DeskFlip
             return true;
         }
 
+        // The nearest screen that way, or -1. Within about 40 degrees, so a throw to the side never lands above.
+        public int Toward(int from, double dx, double dy)
+        {
+            if (from < 0 || from >= Owners.Length) return -1; Rectangle[] at = new Rectangle[Owners.Length]; bool placed = Place.Length == Owners.Length; if (placed) foreach (Rectangle r in Place) placed &= !r.IsEmpty;
+            for (int s = 0; s < at.Length; s++) if (placed) at[s] = Place[s]; else { int i = RectOfSlot(s), f = RectOfSlot(from); if (i >= 0) at[s] = Rects[i]; else if (f >= 0) { at[s] = Rects[f]; at[s].Offset((s - from) * Rects[f].Width, 0); } }
+            int best = -1; double near = 0, v = Math.Sqrt(dx * dx + dy * dy); if (v == 0) return -1;
+            for (int s = 0; s < at.Length; s++)
+            {
+                if (s == from || at[s].IsEmpty) continue; double cx = at[s].X + at[s].Width / 2.0 - at[from].X - at[from].Width / 2.0, cy = at[s].Y + at[s].Height / 2.0 - at[from].Y - at[from].Height / 2.0, d = Math.Sqrt(cx * cx + cy * cy);
+                if (d == 0 || (cx * dx + cy * dy) / d / v < .766) continue; if (best < 0 || d < near) { best = s; near = d; }
+            }
+            return best;
+        }
+
         public bool HomePoint(int slot, double rx, double ry, out Point p)
         {
             p = Point.Empty;

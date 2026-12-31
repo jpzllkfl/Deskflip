@@ -625,6 +625,7 @@ namespace DeskFlip
         }
         // True when this PC's own mouse is the one in use, rather than one passed on from the keyboard PC.
         public bool Direct { get { return Cfg.KeyboardHere || Host() == null; } }
+        public bool Crossing { get { return crossing && unchecked(Environment.TickCount - crossTick) < 1200 || unchecked(Environment.TickCount - crossTick) < 700; } }
         public bool StillHeld() { return !Direct ? !Injector.LeftLost : InputHook != null ? InputHook.LeftHeld : Native.LeftIsDown; }
         public void PressForGrab()
         {

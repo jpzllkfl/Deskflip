@@ -42,6 +42,8 @@ namespace DeskFlip
             Friend f = eng.Trust.Of(p.Id); if (f == null) return; bool was; lock (calling) was = on ? !calling.Add(p.Id) : !calling.Remove(p.Id); if (was) return; if (on && f.Calls) Join(p, f); else if (!on) Leave(p.Id);
         }
         public void Follow(string key, bool on) { Friend f = eng.Trust.Of(key); if (f == null) return; f.Calls = on; eng.Cfg.Save(); bool now; lock (calling) now = calling.Contains(key); foreach (Peer p in eng.Net.All()) if (p.Id == key && now && on) Join(p, f); if (!on) Leave(key); }
+        // The PCs with a call going on, this one included.
+        public List<string> Calls() { List<string> l = new List<string>(); if (call != "") l.Add(eng.Cfg.Name); foreach (Peer p in eng.Net.All()) lock (calling) if (calling.Contains(p.Id)) l.Add(p.Name); return l; }
         void Join(Peer p, Friend f)
         {
             bool cable = (p.State & PcState.Cable) != 0, mic = false; if (!f.Hear) { lock (calling) heard.Add(p.Id); Hear(p.Id, true); } if (cable && MicOn == "") { lock (calling) spoke.Add(p.Id); MicTo(p); mic = true; }

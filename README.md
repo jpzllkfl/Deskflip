@@ -26,6 +26,7 @@
 - **Shows every PC's notifications** in one list.
 - **Answers to your phone**, your voice, scripts and Stream Deck. The phone page is also a touchpad and keyboard.
 - **Layouts bring their programs along**, open and in place, even after a restart.
+- **Throws windows.** Flick one toward another screen and let go.
 - **Finds anything**: a window, program, file or something you copied, on any PC, from one box.
 - **Calls follow you.** Your microphone and speakers connect when a call starts on another PC, and one key mutes them all.
 - **Updates itself**, on every connected PC, and goes back a version if you don't like it.
@@ -124,8 +125,9 @@ On the same page, pick which microphone, webcam and speakers this PC uses. You c
 
 Turn on **Phone remote** on the Controls page, open the address it shows, and type the six digits. To keep it as an app, use **Add to Home Screen** in the phone's share menu.
 
-- **Let it watch this screen** shows the PC's screen on the phone.
-- **Let it type and click** adds a touchpad and a keyboard, and lets you tap on the screen itself. It works only when the phone and PC are both on your Tailscale account.
+- **Send files here** lets the phone send photos, files and links to any of your PCs.
+- **Watch the screen** shows the PC's screen on the phone.
+- **Type and click** adds a touchpad and a keyboard, and lets you tap on the screen itself. It works only when the phone and PC are both on your Tailscale account.
 
 An iPad can show any of the PC's monitors. To make it an extra one, add a pretend monitor to Windows with a virtual display driver, and watch that.
 

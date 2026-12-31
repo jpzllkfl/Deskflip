@@ -71,7 +71,7 @@ namespace DeskFlip
         static string Q(string s) { StringBuilder b = new StringBuilder("\""); foreach (char c in s ?? "") if (c == '"' || c == '\\') b.Append('\\').Append(c); else if (c < 32 || c == '<') b.Append("\\u").Append(((int)c).ToString("x4")); else b.Append(c); return b.Append('"').ToString(); }
         public string StatusJson()
         {
-            StringBuilder b = new StringBuilder("{\"name\":" + Q(Cfg.Name) + ",\"focus\":" + Q(focus) + ",\"sees\":" + (Cfg.PhoneSees ? "true" : "false") + ",\"brightness\":" + Bright + ",\"screens\":["); Layout l = layout;
+            StringBuilder b = new StringBuilder("{\"name\":" + Q(Cfg.Name) + ",\"focus\":" + Q(focus) + ",\"sees\":" + (Cfg.PhoneSees ? "true" : "false") + ",\"muted\":" + (Sound != null && Sound.Muted ? "true" : "false") + ",\"calls\":[" + (Sound == null ? "" : string.Join(",", Sound.Calls().ConvertAll<string>(Q).ToArray())) + "],\"brightness\":" + Bright + ",\"screens\":["); Layout l = layout;
             for (int i = 0; i < l.Owners.Length; i++) b.Append(i > 0 ? "," : "").Append("{\"name\":" + Q(ScreenName(i)) + ",\"shows\":" + Q(Portals != null && Portals.ScreenOn(i) != null ? Portals.ScreenOn(i) : l.Owners[i]) + "}");
             b.Append("],\"pcs\":["); List<string> all = PCs(); foreach (Peer p in Far()) all.Add(p.Name); bool f = true;
             foreach (string pc in all) { Peer p = Net.Find(pc); int s = p == null ? mine : p.State; b.Append(f ? "" : ",").Append("{\"name\":" + Q(pc) + ",\"state\":" + Q((s & PcState.Locked) != 0 ? "locked" : (s & PcState.Dark) != 0 ? "screen off" : "on") + ",\"far\":" + (IsFar(pc) ? "true" : "false") + "}"); f = false; }
