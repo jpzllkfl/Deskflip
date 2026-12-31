@@ -12,17 +12,17 @@ namespace DeskFlip
         public class Found { public Version V; public string Url = "", Digest = ""; }
         static Version Number(string t) { Version v; return Version.TryParse((t ?? "").Trim().TrimStart('v'), out v) ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : null; }
         // The highest version that has a download for this system.
-        public static Found Newest(string json, string asset)
+        public static Found Newest(string json, string asset, bool test = false)
         {
             Found best = null; List<object> all = Json.Parse(json) as List<object>; if (all == null) return null;
             foreach (object x in all)
             {
-                Version v = Number(Json.Text(x, "tag_name")); if (v == null || Json.Yes(x, "draft") || Json.Yes(x, "prerelease") || best != null && v <= best.V) continue;
+                Version v = Number(Json.Text(x, "tag_name")); if (v == null || Json.Yes(x, "draft") || !test && Json.Yes(x, "prerelease") || best != null && v <= best.V) continue;
                 foreach (object a in Json.List(x, "assets")) if (Json.Text(a, "name") == asset && Json.Text(a, "digest").StartsWith("sha256:") && Json.Text(a, "browser_download_url").StartsWith("https://github.com/jpzllkfl/Deskflip/releases/download/")) { best = new Found(); best.V = v; best.Url = Json.Text(a, "browser_download_url"); best.Digest = Json.Text(a, "digest").Substring(7).ToLowerInvariant(); }
             }
             return best;
         }
-        public static Found Look() { string j = Sh.Run("curl", "-fsSL --proto =https --max-time 20 -H \"User-Agent: DeskFlip\" \"" + Api + "\"", null, 25000); Found f = j == null ? null : Newest(j, Program.Asset); if (j == null) throw new IOException("Couldn't reach GitHub."); return f != null && f.V > Number(Program.Version) ? f : null; }
+        public static Found Look() { string j = Sh.Run("curl", "-fsSL --proto =https --max-time 20 -H \"User-Agent: DeskFlip\" \"" + Api + "\"", null, 25000); Found f = j == null ? null : Newest(j, Program.Asset, Config.Exists && Config.Load().TestVersions); if (j == null) throw new IOException("Couldn't reach GitHub."); return f != null && f.V > Number(Program.Version) ? f : null; }
         // Returns the folder it was unpacked to.
         public static string Fetch(Found f)
         {

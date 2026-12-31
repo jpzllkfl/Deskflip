@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.7.0
+
+**Peek**
+- Hold **Ctrl+Alt** and the key above Tab, and the other PC's screen lies over the one you're on. Let go and it's gone. No monitor switches and no window moves.
+- If that PC has no picture because its monitors are on another input and turned it off, it says so.
+
+**Safer updates**
+- **Go back.** Each update keeps the version before it. **Back to** in Settings puts every PC back, and that version won't install itself again. It appears from the next update on.
+- **Try versions early**, in Settings, gets versions that are still being tried out. Everyone else only gets the ones that held up.
+- Every download now comes with a record, signed by GitHub, of which source it was built from. [How to check it](docs/code-signing.md).
+- Every release is scanned with Microsoft Defender each day, and installed and used under its live protection and the stricter rules companies use.
+- With **Update by itself** off, DeskFlip no longer contacts GitHub until you ask it to.
+
 ## 5.6.0
 
 **Switching screens**

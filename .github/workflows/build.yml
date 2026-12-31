@@ -1,6 +1,6 @@
 # Every push: build and test on Windows.
-# Actions > Build > Run workflow: also publish the version in src/Update.cs as a release, which installed
-# copies pick up by themselves. Pushing a tag such as v4.1.0 does the same.
+# Actions > Build > Run workflow: also publish the version in src/Update.cs. "testers" reaches only PCs with "Try versions early" on;
+# "everyone" reaches them all. A test version that holds up goes to everyone with the "Release to everyone" workflow.
 name: Build
 on:
   push:
@@ -8,6 +8,12 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      who:
+        description: Who gets it
+        type: choice
+        options: [testers, everyone]
+        default: testers
 permissions:
   contents: read
 jobs:
@@ -96,6 +102,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     outputs:
       signed: ${{ steps.key.outputs.signed }}
     steps:
@@ -106,12 +114,21 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: DeskFlip-linux
+      # Signed proof, kept by GitHub, that these files were built from this commit by this workflow. Check one with:
+      #   gh attestation verify DeskFlip.zip --repo jpzllkfl/Deskflip
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: |
+            DeskFlip.zip
+            DeskFlip-linux.zip
       - id: key
         run: if grep -q 'SignKey = ""' src/Update.cs; then echo signed=false; else echo signed=true; fi >> "$GITHUB_OUTPUT"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          WHO: ${{ inputs.who || 'everyone' }}
         run: |
+          if [ "$WHO" = testers ]; then how=--prerelease; else how=--latest; fi
           v=$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs | head -1)
           # This version's part of the changelog becomes the release notes.
           awk -v v="## $v" '$0 == v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
@@ -123,7 +140,7 @@ jobs:
             fi
             gh release upload "v$v" DeskFlip.zip DeskFlip-linux.zip
           else
-            gh release create "v$v" DeskFlip.zip DeskFlip-linux.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" --latest
+            gh release create "v$v" DeskFlip.zip DeskFlip-linux.zip --title "DeskFlip $v" --notes-file notes.md --target "$GITHUB_SHA" $how
           fi
   # Mac machines can be slow to come free, so nobody waits for this one.
   mac-release:
@@ -131,16 +148,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: DeskFlip-mac
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: DeskFlip-mac.zip
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$(sed -n 's/.*Version = "\([0-9.]*\)".*/\1/p' src/Update.cs | head -1)" DeskFlip-mac.zip
   # Once releases are signed by hand, there's nothing to install until that's done. Run it from the Actions page then.
   update:
     needs: release
-    if: needs.release.outputs.signed != 'true'
+    if: needs.release.outputs.signed != 'true' && inputs.who != 'testers'
     uses: ./.github/workflows/update-check.yml

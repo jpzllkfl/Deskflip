@@ -69,7 +69,7 @@ namespace DeskFlip
                 Surface(R(32, 264, 556, 126)); if (rel == null) Text_(busy ? "Looking for releases..." : "No release to sign", R(52, 278, 516, 26), 16, Theme.Muted, true);
                 else
                 {
-                    Text_("Version " + rel.Version + (rel.Signature != "" ? " is signed" : rel.Url == "" ? " is still being built" : " needs your signature"), R(52, 278, 516, 26), 16, Theme.Text, true); Text_("Published " + rel.When + (rel.Digest.Length > 20 ? ", ending " + rel.Digest.Substring(rel.Digest.Length - 8) : ""), R(52, 304, 516, 22), 13, Theme.Muted);
+                    Text_((rel.Test ? "Test version " : "Version ") + rel.Version + (rel.Signature != "" ? " is signed" : rel.Url == "" ? " is still being built" : " needs your signature"), R(52, 278, 516, 26), 16, Theme.Text, true); Text_("Published " + rel.When + (rel.Digest.Length > 20 ? ", ending " + rel.Digest.Substring(rel.Digest.Length - 8) : ""), R(52, 304, 516, 22), 13, Theme.Muted);
                     if (rel.Signature == "" && rel.Url != "") ButtonAt("Sign it", 52, 338, Sign, true, !busy); else ButtonAt("Look again", 52, 338, Look, false, !busy);
                 }
             }

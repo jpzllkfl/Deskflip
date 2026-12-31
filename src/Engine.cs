@@ -37,7 +37,7 @@ namespace DeskFlip
         public Desk Desk;
         public Hands Hands; public Sound Sound; public Links Links;
         public Action<Pill> ShowPill; public Action<string> DropPill;
-        public Action UpdateAsked;
+        public Action<string> UpdateAsked;
         public IntPtr Placed;               // the last window put somewhere while it was open: it gets the keyboard afterwards
         public volatile bool Arranging;      // Desk view is open here, so don't take the focus from it
         public Action ShowPicker, Claimed, TwoKeyboards;
@@ -237,10 +237,10 @@ namespace DeskFlip
         }
 
         // Everything a hotkey can do. 0 = home, 1-9 = scenes, the rest below.
-        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19, Notices_ = 20; public Pads Pads; public Webcam Webcam; public Action Glow; public Action ShowHistory, ShowFind;
+        public const int Picker = 10, FlipLeft = 11, FlipRight = 12, SendWindow = 13, CtrlAltDel = 14, History_ = 15, FindFiles = 16, Shot = 17, OpenLink = 18, Listen_ = 19, Notices_ = 20, Peek_ = 21; public Pads Pads; public Webcam Webcam; public Action Glow; public Action ShowHistory, ShowFind;
         public void Do(int code)
         {
-            if (code < Picker) { RunSceneAsync(code); return; } if (code > Notices_) return;
+            if (code < Picker) { RunSceneAsync(code); return; } if (code == Peek_) { PeekStart(); return; } if (code > Notices_) return;
             Post(delegate
             {
                 if (!Cfg.KeyboardHere) { foreach (Peer p in Near()) if (p.KeyboardHere) { Packet k = new Packet(Msg.Act); k.W.Write(code); p.Send(k); return; } }
@@ -520,7 +520,7 @@ namespace DeskFlip
 
         void ChangeFocus(string f, int slot, double rx, double ry)
         {
-            string old = focus;
+            string old = focus; if (old != "" && !Same(old, f)) lastPc = old;
             focus = f; if (Same(f, Cfg.Name) && !Same(old, f) && old != "" && Glow != null) Later.Do(delegate { Thread.Sleep(30); Glow(); });
             crossing = false;
             if (Same(f, Cfg.Name))
@@ -792,6 +792,7 @@ namespace DeskFlip
                 case Msg.Power: { string w = r.ReadString(); Journal.Write(p.Name + " asked for: " + w); PowerHere(w, p.Name); return; }
                 case Msg.Level: { byte w = r.ReadByte(); int v = r.ReadInt32(); if ((w == 0x10 || w == 0x12) && v >= 0 && v <= 100) LevelHere(w, v); return; }
                 case Msg.FilesAt: { int j = r.ReadInt32(); long a = r.ReadInt64(), b = r.ReadInt64(); if (Clip != null) Clip.At(j, a, b, r.ReadInt64()); return; }
+                case Msg.Peek: { int w = r.ReadInt32(); string to = Config.CleanName(r.ReadString()); int at = r.ReadInt32(); OnPeek(p, w, to, at); return; }
                 case Msg.WebUsed: if (Links != null) Links.Heard(p, r.ReadInt64()); return;
                 case Msg.Link: { string u = r.ReadString(); long win = r.BaseStream.Length - r.BaseStream.Position >= 8 ? r.ReadInt64() : 0; if (win != 0 && Links != null) { Journal.Write(p.Name + " opened a link here"); Later.Do(delegate { if (!Links.Show(win, u)) OpenHere(u); }); return; } Journal.Write(p.Name + " opened a link here"); if (!OpenHere(u)) Log.Write("Not a link: from " + p.Name); return; }
                 case Msg.Find: OnFind(p, r.ReadString()); return;
@@ -848,7 +849,7 @@ namespace DeskFlip
                 }
                 case Msg.WinCursor: PortalHost.CursorId = r.ReadInt32(); return;
                 case Msg.WinAck: if (Windows != null) Windows.OnAck(p, r); return;
-                case Msg.Update: if (UpdateAsked != null) UpdateAsked(); return;
+                case Msg.Update: { string v = r.BaseStream.Position < r.BaseStream.Length ? r.ReadString() : ""; Friend f = Trust.Of(p.Id); if (UpdateAsked != null && (v == "" || f != null && f.Whole)) UpdateAsked(v); return; }
                 case Msg.Carry: case Msg.CarryIn: case Msg.CarryOut: case Msg.CarryDone: if (Hands != null) Hands.OnMessage(p, t, r); return;
                 case Msg.WinHit: if (Portals != null) Portals.OnHit(p, r); return;
                 case Msg.PutWin: case Msg.CloseWin: case Msg.RaiseWin: case Msg.Launch: if (Windows != null && Cfg.ShareWindows) Windows.Command(t, r); return;

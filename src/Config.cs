@@ -97,7 +97,7 @@ namespace DeskFlip
         public List<string> Peers = new List<string>();
         public List<Wire> Wires = new List<Wire>();
         public List<Rule> Rules = new List<Rule>(); public List<Spot> Spots = new List<Spot>();      // copied and swapped, never changed in place
-        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, PhoneSees, PhoneTypes, History = true, NewPCs = true, Glow = true, Links = true, CtrlIsCmd = true, ShareNotes; public string Microphone = "", Speakers = "", Camera = "";
+        public readonly Dictionary<string, string> Phones = new Dictionary<string, string>(); public bool PhoneOn, PhoneSees, PhoneTypes, History = true, NewPCs = true, Glow = true, Links = true, TestVersions, CtrlIsCmd = true, ShareNotes; public string SkipVersion = "", Microphone = "", Speakers = "", Camera = "";
         public System.Drawing.Rectangle[] Place = new System.Drawing.Rectangle[0];      // where each shared monitor sits on the desk, as Windows last saw them all
         // Settings an administrator has fixed, from the registry. They win over the file and can't be changed in the app.
         public readonly HashSet<string> Fixed = new HashSet<string>();
@@ -152,7 +152,7 @@ namespace DeskFlip
         {
             Config c = new Config(); foreach (string raw in File.ReadAllLines(file)) c.Line(raw, scope); c.Policy(); return c;
         }
-        static readonly string[] fixable = { "share_input", "share_clipboard", "share_files", "share_windows", "use_tailscale", "auto_update", "phone", "phone_sees", "phone_types", "notifications", "glow", "history", "new_pcs", "max_file_mb", "keep_awake", "cross_edges", "dock" };
+        static readonly string[] fixable = { "share_input", "share_clipboard", "share_files", "share_windows", "use_tailscale", "auto_update", "test_versions", "phone", "phone_sees", "phone_types", "notifications", "glow", "history", "new_pcs", "max_file_mb", "keep_awake", "cross_edges", "dock" };
         const string PolicyKey = "SOFTWARE\\Policies\\DeskFlip";
         public void Policy()
         {
@@ -194,7 +194,7 @@ namespace DeskFlip
                 else if (kl == "share_windows") c.ShareWindows = Yes(v);
                 else if (kl == "bring_windows") c.BringWindows = Yes(v);
                 else if (kl == "use_tailscale") c.UseTailscale = Yes(v);
-                else if (kl == "auto_update") c.AutoUpdate = Yes(v);
+                else if (kl == "auto_update") c.AutoUpdate = Yes(v); else if (kl == "test_versions") c.TestVersions = Yes(v); else if (kl == "skip_version") c.SkipVersion = v;
                 else if (kl == "dock") c.Dock = Yes(v);
                 else if (kl == "keep_awake") c.KeepAwake = Yes(v);
                 else if (kl.StartsWith("mac.")) { if (v != "") c.Macs[k.Substring(4)] = v; }
@@ -232,7 +232,7 @@ namespace DeskFlip
             b.AppendLine("; Connect to PCs signed in to the same Tailscale account, wherever they are. No pairing code needed.");
             b.AppendLine("use_tailscale = " + YN(UseTailscale));
             b.AppendLine("; Install new versions by itself while nobody is using the PC.");
-            b.AppendLine("auto_update = " + YN(AutoUpdate));
+            b.AppendLine("auto_update = " + YN(AutoUpdate)); b.AppendLine("; Also get versions that are still being tried out."); b.AppendLine("test_versions = " + YN(TestVersions)); if (SkipVersion != "") b.AppendLine("skip_version = " + SkipVersion);
             b.AppendLine("; The bar with your PCs that drops down from the top of the screen.");
             b.AppendLine("dock = " + YN(Dock));
             b.AppendLine("; While you're using one PC on this desk, keep the others awake too.");

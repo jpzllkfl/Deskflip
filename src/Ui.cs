@@ -396,7 +396,7 @@ namespace DeskFlip
                 Text_(p.Name + (old ? " needs an update" : pau ? " is disconnected" : eng.Trust.Late(p) ? " is waiting" : " wants to connect"), R(L + 70, y + 13, 380, 24), 15, Theme.Text, true); Text_(old ? "It has version " + (p.App == "" ? "?" : p.App) + ". Update it to connect again." : pau ? "You disconnected it." : eng.Trust.Late(p) ? "It's outside the hours you set for it." : "Both PCs should show " + eng.Trust.CompareWith(p) + ".", R(L + 70, y + 35, 420, 20), 13, Theme.Muted);
                 if (!old && eng.Trust.Late(p)) { string k9 = p.Id; Button("Its page", R(L + PW - 116, y + 17, 100, 36), delegate { one = k9; Settle = true; }, false, true, "pg" + p.Id); }
                 else if (!old) { Button(pau ? "Reconnect" : "Allow", R(L + PW - 116, y + 17, 100, 36), delegate { if (pau) eng.Trust.Resume(p.Id); else eng.Allow(p); }, true, true, "al" + p.Id); if (!pau) Button("Block", R(L + PW - 200, y + 17, 76, 36), delegate { eng.Trust.Remove(p.Id, p.Name); }, false, true, "bl" + p.Id); }
-                else Button("Update it", R(L + PW - 116, y + 17, 100, 36), delegate { p.Send(new Packet(Msg.Update)); note = "asked"; }, false, true, "up" + p.Name); y += 82;
+                else Button("Update it", R(L + PW - 116, y + 17, 100, 36), delegate { p.Send(Updater.To(Updater.Version)); note = "asked"; }, false, true, "up" + p.Name); y += 82;
             }
             List<string> names = new List<string>(); names.Add(cfg.Name);
             foreach (Peer p in eng.Net.All()) names.Add(p.Name);
@@ -504,11 +504,13 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
             Switch_(R(b, y + h, w, h), "Gather my windows", "Onto the screen this PC still has", cfg.BringWindows, false, delegate { cfg.BringWindows = !cfg.BringWindows; });
             Switch_(R(b, y + 2 * h, w, h), "Clipboard history", "Ctrl+Alt+V. In memory only", cfg.History, false, delegate { cfg.History = !cfg.History; if (!cfg.History) eng.Clip.ForgetAll(); }, "history");
             Switch_(R(b, y + 3 * h, w, h), "Notifications", "Send this PC's to the others. Ctrl+Alt+N", cfg.ShareNotes, false, delegate { cfg.ShareNotes = !cfg.ShareNotes; }, "notifications");
-            y = ya; Label_("Connection and updates", a, y); y += 28; Surface(R(a, y, w, 2 * h));
+            y = ya; Label_("Connection and updates", a, y); y += 28; Surface(R(a, y, w, 3 * h));
             Switch_(R(a, y, w, h), "Tailscale", !cfg.UseTailscale ? "Off" : Tail.Up ? "Signed in as " + Tail.Account : Tail.State, cfg.UseTailscale, true, delegate { cfg.UseTailscale = !cfg.UseTailscale; }, "use_tailscale");
             Switch_(R(a, y + h, w, h), "Update by itself", "While nobody is using the PC", cfg.AutoUpdate, false, delegate { cfg.AutoUpdate = !cfg.AutoUpdate; }, "auto_update");
+            Switch_(R(a, y + 2 * h, w, h), "Try versions early", "New things first, rough edges too", cfg.TestVersions, false, delegate { cfg.TestVersions = !cfg.TestVersions; tray.Updates.CheckAsync(); }, "test_versions");
             Updater u = tray.Updates; y += 114; Text_("Version " + Updater.Version, R(b + 2, y + 10, 160, 24), 15, Theme.Text, true); Text_(u.Note == "" ? "Updates come from GitHub" : u.Note, R(b + 2, y + 33, w - 4, 20), 13, u.Ready ? Theme.Text : Theme.Muted);
             ButtonAt(u.Ready ? "Update every PC" : "Check for updates", b, y + 60, delegate { if (u.Ready) u.InstallEverywhere(); else u.CheckAsync(); }, u.Ready);
+            if (Updater.Before != "") { string t = sure == "undo" ? "Yes, every PC" : "Back to " + Updater.Before; ButtonAt(t, b + w - Measure(t, 13.5f, true) - 30, y + 60, delegate { if (sure != "undo") { sure = "undo"; return; } sure = ""; u.GoBackEverywhere(); }); }
             float fx = L, fy = H - 42; fx = LinkAt("Settings file", fx, fy, tray.OpenSettings); fx = LinkAt("Report a problem", fx, fy, eng.Report); fx = LinkAt("Show the tips again", fx, fy, delegate { cfg.Tips = true; cfg.Save(); Hide(); tray.OpenDesk(); }); fx = LinkAt("Restart", fx, fy, tray.Restart); LinkAt("Quit", fx, fy, tray.Quit);
         }
 
@@ -564,7 +566,7 @@ Rule(L + 18, y + h, PW - 18); float tw = PW / 3; y += h; Text_("Lend " + n + " w
 
         void Shortcuts(float y)
         {
-            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "N", "Notifications from your PCs", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "O", "Open the link you copied on the other PC", "Space", "Say what you want, like \"dim the screens\"", "Drag", "Move a window from another PC, from anywhere in it" };
+            string[] k = { "1 \u2013 9", "Go to a saved layout", "0", "Desk view", "Home", "Put every screen on the PC with the keyboard", "Page Up", "Next PC on the first screen (left or top)", "Page Down", "Next PC on the last screen (right or bottom)", "Enter", "Send this window to the other PC's screen, or back", "End", "Ctrl+Alt+Del on the PC you're using", "V", "Clipboard history", "N", "Notifications from your PCs", "F", "Find a file on any PC", "S", "Copy a picture of this screen", "` ~", "Hold it to see the other PC's screen, let go to be back", "O", "Open the link you copied on the other PC", "Space", "Say what you want, like \"dim the screens\"", "Drag", "Move a window from another PC, from anywhere in it" };
             Text_("Hold Ctrl and Alt, then press:", R(L, y - 6, PW, 24), 13.5f, Theme.Muted); y += 26; const float h = 36; Surface(R(L, y, PW, k.Length / 2 * h));
             for (int i = 0; i < k.Length; i += 2) { float yy = y + i / 2 * h; if (i > 0) Rule(L + 20, yy, PW - 20); Cap(k[i], L + 20, yy + 4.5f); Text_(k[i + 1], R(L + 130, yy, PW - 150, h), 14, Theme.Text); }
             Text_("The mouse works too: rest it on the top edge of any screen for the dock.", R(L, y + k.Length / 2 * h + 14, PW, 24), 13, Theme.Muted);

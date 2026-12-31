@@ -1,0 +1,24 @@
+# A test version that has proved itself goes to everyone: the same files, with the same signature. Nothing is built again.
+name: Release to everyone
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version, such as 5.7.0. Empty for the newest test version.
+        required: false
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ inputs.version }}
+        run: |
+          t="v${V#v}"; [ "$t" = v ] && t=$(gh release list -L 30 --json tagName,isPrerelease --jq '[.[]|select(.isPrerelease)][0].tagName')
+          [ -n "$t" ] && [ "$t" != null ] || { echo "::error::There's no test version waiting."; exit 1; }
+          a=$(gh release view "$t" --json assets --jq '.assets[].name'); echo "$a" | grep -qx DeskFlip.zip || { echo "::error::$t has no program attached yet."; exit 1; }
+          gh release edit "$t" --prerelease=false --latest; echo "$t is for everyone now"

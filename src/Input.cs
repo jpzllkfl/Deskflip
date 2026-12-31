@@ -207,7 +207,7 @@ namespace DeskFlip
             return (m & (Mods.Ctrl | Mods.Alt | Mods.Win)) == 0 ? Mods.Ctrl | Mods.Alt : m;
         }
         // Codes for Engine.Do, or -1. 1-9 are scenes, 0 (Home) brings everything back.
-        public static readonly uint[] Extra = { 0x30, 0x21, 0x22, 0x0D, 0x23, 0x56, 0x46, 0x53, 0x4F, 0x20, 0x4E };      // 0, Page Up, Page Down, Enter, End, V, F, S, O, Space, N
+        public static readonly uint[] Extra = { 0x30, 0x21, 0x22, 0x0D, 0x23, 0x56, 0x46, 0x53, 0x4F, 0x20, 0x4E, 0xC0 };      // 0, Page Up, Page Down, Enter, End, V, F, S, O, Space, N, the key above Tab
         public static int Slot(uint vk)
         {
             if (vk >= 0x31 && vk <= 0x39) return (int)vk - 0x30;
@@ -318,7 +318,7 @@ namespace DeskFlip
             uint vk = k.vkCode;
             if (Hotkeys.ModOf(vk) != Mods.None) { if (up) held.Remove(vk); else held.Add(vk); }
 
-            if (up && swallow.Remove(vk)) return true;
+            if (up && swallow.Remove(vk)) { if (Hotkeys.Slot(vk) == Engine.Peek_) eng.PeekEnd(); return true; }
             if (!up)
             {
                 if (swallow.Contains(vk)) return true;      // auto-repeat of a hotkey

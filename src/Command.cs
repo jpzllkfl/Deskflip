@@ -29,6 +29,7 @@ namespace DeskFlip
                 case "layout": if (!int.TryParse(a, out n)) foreach (KeyValuePair<int, string> k in SceneList()) if (string.Equals(k.Value, a, StringComparison.OrdinalIgnoreCase)) n = k.Key; if (n < 1 || n > 9) return "Say which layout, 1 to 9, or its name."; if (!SceneList().Exists(delegate(KeyValuePair<int, string> k) { return k.Key == n; })) return "There's no layout " + n + "."; Do(n); return "ok";
                 case "home": Do(0); return "ok";
                 case "report": Report(); return "ok";
+                case "undo": if (Updater.Before == "" || UpdateAsked == null) return "There's no earlier version on this PC."; UpdateAsked(Updater.Before); return "ok " + Updater.Before;
                 case "show":
                 {
                     int at = a.LastIndexOf(' '); int s = 0; string pc = a; if (at > 0) { s = ScreenNumber(a.Substring(at + 1)); if (s >= 0) pc = a.Substring(0, at).Trim(); else s = 0; }

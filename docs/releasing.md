@@ -1,8 +1,9 @@
 # Releasing
 
 1. Set the version in `src/Update.cs` and describe it in `CHANGELOG.md`.
-2. On GitHub, open **Actions**, **Build**, **Run workflow**. It builds, tests and publishes.
+2. On GitHub, open **Actions**, **Build**, **Run workflow**, and leave **Who gets it** on **testers**. It builds, tests and publishes a test version, which only reaches PCs with **Try versions early** switched on in Settings.
 3. If signing is on, sign it (below). Until then, installed copies say the new version is waiting to be signed.
+4. After it has held up for a few days, run **Release to everyone** from the Actions page. The same files go to everybody; nothing is built again. For something urgent, choose **everyone** in step 2.
 
 ## Signing
 

@@ -32,6 +32,11 @@ namespace DeskFlip
         public void OnBulk(Peer p, Msg t, BinaryReader r)
         {
             long id = r.ReadInt64(); string key = Key(p.Name, id);
+            lock (all)
+            {
+                if (t == Msg.WinOpen) { dropped.Remove(key); if (id < 0 && Peeking == "" && Layout.Same(peeked, p.Name) && unchecked(Environment.TickCount - peekedAt) < 2500 && !all.ContainsKey(key)) dropped.Add(key); }
+                if (dropped.Contains(key)) { if (t == Msg.WinClose) dropped.Remove(key); return; }
+            }
             if (t == Msg.WinOpen)
             {
                 Portal.Spec s = new Portal.Spec();
@@ -41,7 +46,7 @@ namespace DeskFlip
                 // A screen that was filling a monitor when the connection dropped goes back to filling it.
                 int filled; lock (all) if (id < 0 && s.Put.Slot < 0 && fills.TryGetValue(key, out filled)) { s.Put.Slot = filled; s.Put.X = s.Put.Y = 0; s.Put.W = s.Put.H = 1; }
                 Portal old; lock (all) if (all.TryGetValue(key, out old)) all.Remove(key);
-                ui(delegate { if (old != null) old.Finish(); Portal n = new Portal(eng, p, id, key, s, this); lock (all) all[key] = n; n.Begin(); });
+                bool peek = id < 0 && Peeking != "" && Layout.Same(Peeking, p.Name); ui(delegate { if (old != null) old.Finish(); if (peek && Peeking == "") return; s.Peek = peek; Portal n = new Portal(eng, p, id, key, s, this); lock (all) all[key] = n; n.Begin(); });
                 return;
             }
             Portal w = null;
@@ -63,6 +68,12 @@ namespace DeskFlip
             Portal w = Get(Key(p.Name, r.ReadInt64())); int x = r.ReadInt32(), y = r.ReadInt32(), c = r.ReadInt32();
             if (w != null && w.Screen_) { if (r.BaseStream.Length - r.BaseStream.Position >= 16) { Rectangle b = new Rectangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32()); w.Bar(x, y, c == 2 ? b : Rectangle.Empty); } return; }
             if (w != null) ui(delegate { w.Hit(x, y, c); });
+        }
+        // A screen that's only there while a key is held: on top of everything, and it never takes the keyboard.
+        public volatile string Peeking = ""; string peeked = ""; int peekedAt; readonly HashSet<string> dropped = new HashSet<string>();      // still arriving, no longer wanted
+        public void EndPeek(string pc)
+        {
+            lock (all) { Peeking = ""; peeked = pc; peekedAt = Environment.TickCount; foreach (string k in all.Keys) if (all[k].Peek) dropped.Add(k); } ui(delegate { List<Portal> l = new List<Portal>(); lock (all) foreach (string k in new List<string>(all.Keys)) if (all[k].Peek) { l.Add(all[k]); all.Remove(k); } foreach (Portal p in l) p.Finish(); });
         }
         public Portal Get(string key) { lock (all) { Portal p; return key != null && all.TryGetValue(key, out p) ? p : null; } }
         public Portal Of(IntPtr h) { lock (all) foreach (Portal p in all.Values) if (p.Hwnd == h) return p; return null; }
@@ -97,10 +108,11 @@ namespace DeskFlip
 
     unsafe class Portal : Form
     {
-        public class Spec { public string Title, Parent, App; public bool Popup, Grab, Max; public int W, H, Gx, Gy; public Put Put; public byte[] Icon; }
+        public class Spec { public string Title, Parent, App; public bool Popup, Grab, Max, Peek; public int W, H, Gx, Gy; public Put Put; public byte[] Icon; }
 
         public readonly Peer From; public readonly long Id; public readonly bool Popup; public readonly IntPtr Hwnd;
         public readonly bool Screen_;       // a whole monitor of the other PC rather than one window
+        public bool Peek { get { return spec.Peek; } }
         readonly string key; readonly Engine eng; readonly PortalHost host; readonly Spec spec;
         readonly object gate = new object();
         IntPtr mem; Bitmap bmp; int bw, bh;
@@ -114,7 +126,7 @@ namespace DeskFlip
             StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
             FormBorderStyle = Popup ? FormBorderStyle.None : FormBorderStyle.Sizable;
-            ShowInTaskbar = !Popup;      // popups are on top by style: setting TopMost would also take the keyboard
+            ShowInTaskbar = !Popup && !s.Peek;      // popups are on top by style: setting TopMost would also take the keyboard
             SetTitle(s.Title);
             if (s.Icon.Length > 0) try { using (Bitmap b = new Bitmap(new MemoryStream(s.Icon))) Icon = System.Drawing.Icon.FromHandle(b.GetHicon()); } catch { }
             Hwnd = Handle;
@@ -129,9 +141,9 @@ namespace DeskFlip
             settle.Interval = 45; settle.Tick += delegate { settle.Stop(); AskSize(); };
         }
         public void SetTitle(string t) { Text = t; }
-        protected override bool ShowWithoutActivation { get { return Popup || eng.Arranging; } }
+        protected override bool ShowWithoutActivation { get { return Popup || spec.Peek || eng.Arranging; } }
         protected override CreateParams CreateParams
-        { get { CreateParams c = base.CreateParams; if (Popup) c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
+        { get { CreateParams c = base.CreateParams; if (Popup || spec != null && spec.Peek) c.ExStyle |= 0x08000000 | 0x80 | 0x8; return c; } }
 
         public void Finish()
         {
@@ -182,9 +194,9 @@ namespace DeskFlip
                 double k = Math.Min(1, Math.Min(mon.Width * .7 / remote.Width, mon.Height * .7 / remote.Height)); int w = (int)(remote.Width * k), h = (int)(remote.Height * k);
                 r = new Rectangle(mon.X + (mon.Width - w) / 2, mon.Y + (mon.Height - h) / 2, w, h);
             }
-            host.Filling(key, fill && at >= 0 ? eng.CurrentLayout.SlotOf[at] : -1);
+            if (!spec.Peek) host.Filling(key, fill && at >= 0 ? eng.CurrentLayout.SlotOf[at] : -1);
             full = fill; FormBorderStyle = fill ? FormBorderStyle.None : FormBorderStyle.Sizable; MaximizeBox = true;
-            Go(fill ? mon : r); if (!eng.Arranging) Front(); Invalidate();
+            Go(fill ? mon : r); if (spec.Peek) Native.SetWindowPos(Hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x13); else if (!eng.Arranging) Front(); Invalidate();
         }
         // Where the picture sits in the window: whole, centred, never stretched out of shape.
         Rectangle Fit()

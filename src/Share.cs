@@ -208,6 +208,8 @@ namespace DeskFlip
             Native.SetWindowPos(h, visible ? new IntPtr(1) : IntPtr.Zero, r.Left - bl, r.Top - bt, want.Width + bw, want.Height + bh, 0x4000u | 0x400 | 0x10 | (visible ? 0u : 4u));
         }
 
+        public bool Lent(IntPtr h) { lock (gate) return pins.ContainsKey(h); }
+        public void Unlend(IntPtr h, string from) { Pin p; lock (gate) if (!pins.TryGetValue(h, out p) || !Layout.Same(p.To, from)) return; Forget(h); }
         void Forget(IntPtr h) { lock (gate) { pins.Remove(h); WindowStream s; if (streams.TryGetValue(h, out s)) { s.Stop(); streams.Remove(h); } } }
 
         // Puts one of this PC's own windows somewhere on this PC's screens.

@@ -183,6 +183,10 @@ To report a security problem, see [SECURITY.md](SECURITY.md).
 
 On the Monitors page, **Copy report** collects what's needed to [open an issue](https://github.com/jpzllkfl/Deskflip/issues). Read it before posting: it includes PC names and monitor serial numbers.
 
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org), once the application is approved. [The policy](docs/code-signing.md) says who can release, what gets signed, how to check a download, and what DeskFlip changes on a PC.
+
 ## Building it
 
 There's nothing to install. `build.cmd` uses the C# compiler that's already in Windows, and `build.cmd test` runs the tests too. The pretend camera is the one part in C++: `cam\build.cmd` builds it if you have Visual Studio's C++ tools, and everything else works without it. Running `Install.cmd` from a copy of the source builds and installs it.
