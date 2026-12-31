@@ -25,7 +25,8 @@ namespace DeskFlip
         [STAThread] static int Main(string[] a)
         {
             if (a.Length > 0) { List<Form> f = new List<Form>(); Rectangle[] at = { new Rectangle(1200, 60, 640, 700), new Rectangle(80, 500, 900, 480), new Rectangle(300, 120, 700, 500), new Rectangle(200, 200, 500, 400), new Rectangle(1400, 640, 420, 330) }; for (int i = 0; i < 5; i++) { Form w = new Form(); w.Text = names[i]; w.StartPosition = FormStartPosition.Manual; w.Bounds = at[i]; if (i == 2) w.WindowState = FormWindowState.Maximized; if (i == 3) w.WindowState = FormWindowState.Minimized; f.Add(w); w.Show(); } Application.Run(); return 0; }
-            Size(1920, 1080); Thread.Sleep(2000); Process c = Process.Start(Application.ExecutablePath, "windows"); int bad = 0;
+            Size(1920, 1080); Thread.Sleep(2000); { IMonitorControl m = Program.MakeMonitors(); Stopwatch t = Stopwatch.StartNew(); for (int i = 0; i < 100; i++) m.List(); double full = t.Elapsed.TotalMilliseconds / 100; t.Restart(); for (int i = 0; i < 100; i++) DdcMonitors.Places(); Console.WriteLine("     asking about the monitors: " + full.ToString("0.000") + " ms in full, " + (t.Elapsed.TotalMilliseconds / 100).ToString("0.000") + " ms for just their places"); }
+            Process c = Process.Start(Application.ExecutablePath, "windows"); int bad = 0;
             try
             {
                 Config.Dir = Path.Combine(Path.GetTempPath(), "DeskFlipDesks"); Directory.CreateDirectory(Config.Dir); Config x = new Config(); x.Name = "Here"; x.Port = 47990; x.ReadOnly = true; Engine e = new Engine(x, Program.MakeMonitors()); e.RefreshLayout(); e.Windows = new WindowShare(e); e.Start(); Thread.Sleep(9000);

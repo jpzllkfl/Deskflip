@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.5.2
+
+- **See how far away each PC is.** The PCs page shows the time there and back, and whether Tailscale connects the two directly or through a relay, which is slower. Changes go in the log, along with whether a PC's screen is being copied the fast or the slow way.
+- Showing a PC's whole screen no longer asks its programs to describe themselves when the mouse nears the top right corner. In browsers, that could slow everything down until they were restarted. This began in 5.5.0.
+- Less work in the background while keeping track of where windows are.
+
 ## 5.5.1
 
 - **Split the desk and every window comes to the screen you can still see**, on both PCs. That now includes minimized windows, dialogs, windows from another PC, and anything that opens later.

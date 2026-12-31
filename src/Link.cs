@@ -166,6 +166,9 @@ namespace DeskFlip
         public string Host;
         public bool WasNear;
         public bool Tail;           // reached over Tailscale
+        public double Trip = -1;    // milliseconds there and back, for the same line the keys and the mouse go down
+        public string Way { get { return Trip < 0 ? "" : (Trip < 1 ? "under 1" : Math.Round(Trip).ToString()) + " ms" + (Tail ? DeskFlip.Tail.Relayed(Host) ? ", through a Tailscale relay" : ", direct" : ""); } }
+        internal string LastWay = ""; internal int LastTold;
         public bool Distant;        // for the tests: as if it were
         public string Id = "";      // proved by its key; empty for versions that had none
         public volatile bool Allowed;
@@ -319,6 +322,13 @@ namespace DeskFlip
             return c;
         }
 
+        // Notes in the log when a PC gets much further away or closer, or its route changes, so slowness can be explained afterwards.
+        void Measure(Peer p)
+        {
+            Packet a = new Packet(Msg.Ping); a.W.Write(false); a.W.Write(System.Diagnostics.Stopwatch.GetTimestamp()); p.Send(a); if (p.Trip < 0) return;
+            string kind = (p.Tail && DeskFlip.Tail.Relayed(p.Host) ? "relay" : "") + (p.Trip < 15 ? 0 : p.Trip < 50 ? 1 : p.Trip < 120 ? 2 : 3); int now = Environment.TickCount;
+            if (kind == p.LastWay || p.LastWay != "" && unchecked(now - p.LastTold) < 60000) return; p.LastWay = kind; p.LastTold = now; Log.Write(p.Name + " is " + p.Way.Replace(" ms", " ms away"));
+        }
         void TailLoop()
         {
             int tick = 0;
@@ -326,6 +336,7 @@ namespace DeskFlip
             {
                 try
                 {
+                    foreach (Peer p in All()) Measure(p);
                     if (cfg.UseTailscale)
                     {
                         if (tick % 4 == 0) DeskFlip.Tail.Refresh();
@@ -565,7 +576,12 @@ namespace DeskFlip
                 {
                     BinaryReader m = new BinaryReader(new MemoryStream(p.Receive()), Encoding.UTF8);
                     Msg t = (Msg)m.ReadByte();
-                    if (t == Msg.Ping) continue;
+                    if (t == Msg.Ping)
+                    {
+                        if (m.BaseStream.Length - m.BaseStream.Position < 9) continue; bool back = m.ReadBoolean(); long at = m.ReadInt64();
+                        if (!back) { Packet e = new Packet(Msg.Ping); e.W.Write(true); e.W.Write(at); p.Send(e); continue; }
+                        double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - at) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; if (ms >= 0 && ms < 60000) p.Trip = p.Trip < 0 ? ms : p.Trip * .6 + ms * .4; continue;
+                    }
                     if (t == Msg.Hello) ReadHello(p, m, null, false);
                     Received(p, t, m);
                 }

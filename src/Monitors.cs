@@ -62,6 +62,13 @@ namespace DeskFlip
             return found;
         }
 
+        // Just where they are, without asking about each one, which can hold up the whole desktop for a moment.
+        public static List<Rectangle> Places()
+        {
+            List<Rectangle> l = new List<Rectangle>(); Native.MonitorEnumProc cb = delegate(IntPtr h, IntPtr dc, ref Native.RECT r, IntPtr d) { l.Add(Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom)); return true; };
+            Native.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, cb, IntPtr.Zero); GC.KeepAlive(cb); return l;
+        }
+
         static void ReadEdid(string device, Mon m)
         {
             for (uint i = 0; i < 8; i++)

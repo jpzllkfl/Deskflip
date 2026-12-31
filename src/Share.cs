@@ -108,9 +108,9 @@ namespace DeskFlip
                     bool any; lock (gate) any = pins.Count > 0 || streams.Count > 0;
                     if (any && tick % 2 == 0) Reconcile(l);
                     if (launches.Count > 0 && tick % 4 == 0) CatchLaunched();
-                    if (eng.Cfg.BringWindows && tick % 5 == 0) Rescue(l);
+                    if (eng.Cfg.BringWindows && tick % 9 == 0) Rescue(l);
                     if (before != null && tick % 16 == 0) MindTheDesk();
-                    if (tick % 16 == 8) Remember(l);
+                    if (tick % 32 == 8) Remember(l);
                 }
                 catch (Exception e) { Log.Write("windows: " + e.Message); }
                 tick++;
@@ -449,9 +449,11 @@ namespace DeskFlip
 
         // Teams, Terminal and others draw their own title bar in a window inside the window, and the outer one calls it plain content.
         // Web-based ones lay see-through strips over the parts that drag. So look twice: at what's on top, see-through or not, then underneath.
-        public static int Code(IntPtr h, Point at)
+        public static int Code(IntPtr h, Point at) { return Code(h, at, true); }
+        // Looking for a drawn close button asks the program for a description of itself, which slows browsers down. Only where the answer is used.
+        static int Code(IntPtr h, Point at, bool close)
         {
-            int code = Ask(h, at); if (code != 1) return code; Rectangle b = Bounds(h); if (at.X >= b.Right - 70 && at.Y < b.Top + 60 && Links.IsClose(at, b)) return 20;
+            int code = Ask(h, at); if (code != 1) return code; Rectangle b = Bounds(h); if (close && at.X >= b.Right - 70 && at.Y < b.Top + 60 && Links.IsClose(at, b)) return 20;
             foreach (uint skip in new uint[] { 3, 7 })
                 for (IntPtr c = h; ; )
                 {
@@ -468,7 +470,7 @@ namespace DeskFlip
             if (IsScreen(h))
             {
                 // Where a title bar is, and whose, so the other PC can move that window under the mouse without waiting to see it happen.
-                Native.POINT n; n.X = at.X; n.Y = at.Y; IntPtr w = Native.GetAncestor(Native.WindowFromPoint(n), 2); int c = w == IntPtr.Zero || Zoomed(w) || Native.IsIconic(w) || (Native.GetWindowLong(w, -16) & 0xC00000) == 0 ? 1 : Code(w, at); Rectangle b = c == 2 ? Bounds(w) : Rectangle.Empty, o = Bounds(h);
+                Native.POINT n; n.X = at.X; n.Y = at.Y; IntPtr w = Native.GetAncestor(Native.WindowFromPoint(n), 2); int c = w == IntPtr.Zero || Zoomed(w) || Native.IsIconic(w) || (Native.GetWindowLong(w, -16) & 0xC00000) == 0 ? 1 : Code(w, at, false); Rectangle b = c == 2 ? Bounds(w) : Rectangle.Empty, o = Bounds(h);
                 Packet q = new Packet(Msg.WinHit); q.W.Write(h.ToInt64()); q.W.Write(x); q.W.Write(y); q.W.Write(c); q.W.Write(b.X - o.X); q.W.Write(b.Y - o.Y); q.W.Write(b.Width); q.W.Write(b.Height); p.Send(q); return;
             }
             int code = Code(h, at);
@@ -746,11 +748,12 @@ namespace DeskFlip
 
         int fw, fh; byte[] buf = new byte[0];
 
-        Grabber grabber; bool still;
+        Grabber grabber; bool still; int slow = -1;
         bool FromDesktop(Native.RECT at, int cw, int chh)
         {
             still = false; if (Secure.On) return Secure.Frame(at.Left, at.Top, cw, chh, bits);
-            if (grabber == null) grabber = new Grabber(); if (grabber.Take(Rectangle.FromLTRB(at.Left, at.Top, at.Right, at.Bottom), (uint*)bits, cw)) { still = grabber.Still; return true; }
+            if (grabber == null) grabber = new Grabber(); if (grabber.Take(Rectangle.FromLTRB(at.Left, at.Top, at.Right, at.Bottom), (uint*)bits, cw)) { still = grabber.Still; if (slow == 40 || slow == -1) Log.Write("Copying the screen the fast way"); slow = 0; return true; }
+            if (slow < 40 && ++slow == 40) Log.Write("Copying the screen the slow way: the graphics card won't hand it over");
             IntPtr screen = Native.GetDC(IntPtr.Zero);
             bool ok = Native.BitBlt(dc, 0, 0, cw, chh, screen, at.Left, at.Top, 0x00CC0020 | 0x40000000);
             Native.ReleaseDC(IntPtr.Zero, screen); Native.GdiFlush(); return ok;

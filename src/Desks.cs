@@ -15,7 +15,10 @@ namespace DeskFlip
         // The screens that are showing this PC. Empty if none is.
         static string Desk(Layout l) { StringBuilder s = new StringBuilder(); if (l.OwnAny || l.Owners.Length == 0) for (int i = 0; i < l.Rects.Length; i++) if (l.Mine(l.SlotOf[i])) { Rectangle r = l.Rects[i]; s.Append(r.X + "," + r.Y + "," + r.Width + "," + r.Height + ";"); } return s.ToString(); }
         static bool Moved(Kept k) { Native.WINDOWPLACEMENT p = Placement(k.H); if (p.showCmd != k.P.showCmd) return true; if (p.showCmd == 2) return p.normal.Left != k.P.normal.Left || p.normal.Top != k.P.normal.Top || p.normal.Right != k.P.normal.Right || p.normal.Bottom != k.P.normal.Bottom; Native.RECT r; Native.GetWindowRect(k.H, out r); return r.Left != k.R.Left || r.Top != k.R.Top || r.Right != k.R.Right || r.Bottom != k.R.Bottom; }
-        bool Unchanged(Layout l) { List<Mon> m = eng.Monitors.List(); if (m.Count != l.Rects.Length) return false; for (int i = 0; i < m.Count; i++) if (m[i].Bounds != l.Rects[i]) return false; return true; }
+        bool Unchanged(Layout l)
+        {
+            if (eng.Monitors is DdcMonitors) { List<Rectangle> r = DdcMonitors.Places(); if (r.Count != l.Rects.Length) return false; foreach (Rectangle x in l.Rects) if (!r.Contains(x)) return false; return true; }
+            List<Mon> m = eng.Monitors.List(); if (m.Count != l.Rects.Length) return false; for (int i = 0; i < m.Count; i++) if (m[i].Bounds != l.Rects[i]) return false; return true; }
 
         // Windows lent to a PC that has left the monitors come home, and go out again when this set of screens is back.
         readonly Dictionary<string, Dictionary<IntPtr, string>> out_ = new Dictionary<string, Dictionary<IntPtr, string>>();

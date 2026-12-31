@@ -55,7 +55,7 @@ namespace DeskFlip
         public static List<object> List(object o, params string[] path) { return Get(o, path) as List<object> ?? new List<object>(); }
     }
 
-    class TailPc { public string Host = "", Ip = ""; public int Port; public bool Online; }
+    class TailPc { public string Host = "", Ip = ""; public int Port; public bool Online, Relayed; }
 
     static class Tail
     {
@@ -81,6 +81,8 @@ namespace DeskFlip
         // True only for another PC signed in to this same account. Shared, tagged and other people's devices don't count.
         // Phones and tablets count here: anything signed in to your own account.
         static volatile HashSet<string> devices = new HashSet<string>(); public static bool IsOwn(string ip) { return MyIp != "" && (ip == MyIp || devices.Contains(ip)); }
+        // Tailscale goes PC to PC when it can. When it can't, everything passes through a server of theirs, which is slower.
+        public static bool Relayed(string ip) { TailPc p; return ip != null && mine.TryGetValue(ip, out p) && p.Relayed; }
         public static bool IsMine(string ip) { return MyIp != "" && mine.ContainsKey(ip); }
 
         public static void Refresh()
@@ -113,7 +115,7 @@ namespace DeskFlip
                 foreach (object n in peers.Values)
                 {
                     if (Json.Text(n, "UserID") != user || Json.List(n, "Tags").Count > 0 || Json.Yes(n, "ShareeNode") ) continue; string own = V4(n), os = Json.Text(n, "OS").ToLowerInvariant(); if (own != "") all.Add(own); if (os != "windows" && os != "linux" && os != "macos") continue;
-                    TailPc p = new TailPc(); p.Host = Json.Text(n, "HostName"); p.Ip = V4(n); p.Online = Json.Yes(n, "Online"); int port; if (int.TryParse(Json.Text(n, "SimPort"), out port)) p.Port = port;
+                    TailPc p = new TailPc(); p.Host = Json.Text(n, "HostName"); p.Ip = V4(n); p.Online = Json.Yes(n, "Online"); p.Relayed = Json.Yes(n, "Active") && Json.Text(n, "CurAddr") == "" && Json.Text(n, "Relay") != ""; int port; if (int.TryParse(Json.Text(n, "SimPort"), out port)) p.Port = port;
                     if (p.Ip != "") l[p.Ip] = p;
                 }
             mine = l; devices = all; Account = Json.Text(o, "User", user, "LoginName"); MyIp = V4(self); State = "On";
