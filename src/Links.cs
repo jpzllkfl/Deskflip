@@ -46,25 +46,46 @@ namespace DeskFlip
             }
         }
 
-        // Most programs don't keep an account of what's on their page until somebody asks, and the first answer can take a second. So while a
-        // link may be next, ask about whatever the pointer is over, before the click.
-        int awake; static readonly Dictionary<IntPtr, int> asked = new Dictionary<IntPtr, int>();
+        // Asking costs the program something, so only where the answer can change anything: your usual browser already opens links in the
+        // window you used last. A window from another PC is that PC's to ask about.
+        bool Worth(IntPtr root)
+        {
+            if (!eng.Cfg.Links || root == IntPtr.Zero) return false; Place t = Target(root); if (t == null) return false; uint pid; Native.GetWindowThreadProcessId(root, out pid); if (pid == me) return false;
+            if (!Theme.Same(t.Pc, eng.Cfg.Name)) return true; string d = Usual(); return d == "" || !Theme.Same(d, Path.GetFileNameWithoutExtension(Apps.ExeOf(new IntPtr(t.Win)) ?? ""));
+        }
+        static readonly uint me = (uint)System.Diagnostics.Process.GetCurrentProcess().Id; static string usual; static int usualAt;
+        static string Usual()
+        {
+            if (usual != null && unchecked(Environment.TickCount - usualAt) < 60000) return usual; usualAt = Environment.TickCount; string s = "";
+            try
+            {
+                string id = Microsoft.Win32.Registry.GetValue("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice", "ProgId", null) as string, c = id == null ? null : Microsoft.Win32.Registry.GetValue("HKEY_CLASSES_ROOT\\" + id + "\\shell\\open\\command", "", null) as string;
+                if (c != null) { c = c.Trim(); c = c.StartsWith("\"") ? c.Substring(1, Math.Max(0, c.IndexOf('"', 1) - 1)) : c.Split(' ')[0]; s = Path.GetFileNameWithoutExtension(c); }
+            }
+            catch { } return usual = s;
+        }
+
+        // Chats, reactions and buttons show the same hand as links do. What's under the hand is looked up while it's hovering, so that a click
+        // on anything that isn't a link goes straight through.
+        class Spot { public IntPtr Root; public double L, T, R, B; public bool Link, Sure; public int At; }
+        volatile Spot last; int awake;
+        Spot Seen(IntPtr root, int x, int y) { Spot s = last; return s != null && s.Root == root && unchecked(Environment.TickCount - s.At) < (s.Sure ? 1500 : 500) && x >= s.L && x < s.R && y >= s.T && y < s.B ? s : null; }
         void Wake()
         {
-            if (Interlocked.Exchange(ref awake, 1) == 1) return;
-            ThreadPool.QueueUserWorkItem(delegate
+            if (!eng.Cfg.Links || Interlocked.Exchange(ref awake, 1) == 1) return;
+            Thread t = new Thread(delegate()
             {
                 try
                 {
                     while (true)
                     {
-                        lock (gate) if (!Fresh(now)) return; Native.POINT n; Native.GetCursorPos(out n); IntPtr root = Native.GetAncestor(Native.WindowFromPoint(n), 2); int at; bool known; lock (asked) known = asked.TryGetValue(root, out at) && unchecked(Environment.TickCount - at) < 600000;
-                        if (root != IntPtr.Zero && !known && Target(root) != null) { Point_ p; p.X = n.X; p.Y = n.Y; Look(root, p, 300); }
-                        Thread.Sleep(120);
+                        lock (gate) if (!Fresh(now)) return; Thread.Sleep(50); if (WindowStream.CursorId() != Hand_) continue;
+                        Native.POINT n; Native.GetCursorPos(out n); IntPtr root = Native.GetAncestor(Native.WindowFromPoint(n), 2); if (Seen(root, n.X, n.Y) != null || !Worth(root)) continue;
+                        Point_ p; p.X = n.X; p.Y = n.Y; Spot s = new Spot(); s.Root = root; string u; s.Sure = Read(p, s, out u); s.Link = u != null; s.At = Environment.TickCount; last = s;
                     }
                 }
                 catch (Exception e) { Log.Write("Link: " + e.Message); } finally { awake = 0; }
-            });
+            }); t.IsBackground = true; t.Name = "links"; t.Start();
         }
 
         // ---- a click, before Windows gets it. True if it was used up on a link.
@@ -73,13 +94,15 @@ namespace DeskFlip
         public bool Press(uint f, IntPtr root, Point_ at, bool hand)
         {
             if (f == 4 && ate) { ate = false; return true; } if (f != 2) return false;
-            ate = Target(root) != null && (!hand || WindowStream.CursorId() == Hand_) && Take(root, at); if (!ate) ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return ate;
+            ate = Holds(root, at) && (!hand || WindowStream.CursorId() == Hand_) && Take(root, at); if (!ate) ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return ate;
         }
         const int Hand_ = 32649;
+        // Whether a click has to wait at all. Not for what's known not to be a link.
+        bool Holds(IntPtr root, Point_ at) { Spot s = Seen(root, at.X, at.Y); return (s == null || s.Link) && Worth(root); }
         bool Take(IntPtr root, Point_ at)
         {
             Place t = Target(root); if (t == null) return false; Peer p = null; bool here = Theme.Same(t.Pc, eng.Cfg.Name); if (!here && (p = eng.Net.Find(t.Pc)) == null) return false;
-            bool met; lock (asked) met = asked.ContainsKey(root); string u = Look(root, at, met ? 700 : 1500); if (u == null) return false; lock (gate) t.At = Environment.TickCount; Log.Write("A link goes to the browser on " + t.Pc);
+            Spot s = Seen(root, at.X, at.Y); string u = Look(at, s != null && s.Link ? 400 : 120); if (u == null) return false; lock (gate) t.At = Environment.TickCount; Log.Write("A link goes to the browser on " + t.Pc);
             if (here) ThreadPool.QueueUserWorkItem(delegate { if (!Show(t.Win, u)) eng.OpenHere(u); }); else { Packet k = new Packet(Msg.Link); k.W.Write(u); k.W.Write(t.Win); p.Send(k); } return true;
         }
 
@@ -89,7 +112,7 @@ namespace DeskFlip
         {
             Point_ at = new Point_(); at.X = x; at.Y = y; Native.POINT n; n.X = x; n.Y = y; IntPtr root = Native.GetAncestor(Native.WindowFromPoint(n), 2);
             lock (gate) if (phase == 1) return true;
-            if (Target(root) == null || WindowStream.CursorId() != Hand_) { ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return false; }
+            if (WindowStream.CursorId() != Hand_ || !Holds(root, at)) { ThreadPool.QueueUserWorkItem(delegate { Pressed(root); }); return false; }
             lock (gate) { phase = 1; upCame = false; }
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -150,32 +173,29 @@ namespace DeskFlip
         static string Site(string u) { Uri x; if (!Uri.TryCreate(u, UriKind.Absolute, out x)) return ""; string h = x.Host.ToLowerInvariant(); if (x.HostNameType != UriHostNameType.Dns) return h; string[] p = h.Split('.'); return p.Length < 3 ? h : p[p.Length - 2] + "." + p[p.Length - 1]; }
         // A link to the same site is for finding your way round it, and stays where it is.
         public static bool Leaves(string link, string page) { return page == "" || Site(link) != Site(page); }
-        public static string Look(IntPtr root, Point_ at, int wait)
+        // False if the answer is too thin to go by: being asked at all is what makes some programs start answering.
+        static bool Read(Point_ at, Spot s, out string link)
         {
-            string found = null; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount; lock (asked) { if (asked.Count > 200) asked.Clear(); asked[root] = start; }
+            link = null; s.L = at.X - 3; s.R = at.X + 4; s.T = at.Y - 3; s.B = at.Y + 4; IAutomation a = (IAutomation)new Automation(); IWalker w; IElement e; if (a.RawViewWalker(out w) < 0 || a.ElementFromPoint(at, out e) < 0 || e == null) return false;
+            string u = null, page = ""; int leaf = 0;
+            for (int i = 0; i < 60 && e != null; i++)
+            {
+                object t; int kind = e.Get(30003, out t) >= 0 && t is int ? (int)t : 0; if (kind == 50005 && u == null) u = Engine.Web(Text(e, 30045)); if (kind == 50030) { string d = Text(e, 30045); if (d != "") page = d; }
+                if (i == 0) { leaf = kind; double[] b; if (kind != 50030 && kind != 50033 && kind != 50032 && e.Get(30001, out t) >= 0 && (b = t as double[]) != null && b.Length == 4 && b[2] > 0 && b[3] > 0) { s.L = b[0]; s.T = b[1]; s.R = b[0] + b[2]; s.B = b[1] + b[3]; } }
+                IElement up; if (w.Parent(e, out up) < 0) break; e = up;
+            }
+            if (u != null) { if (Leaves(u, page)) link = u; return true; } return leaf != 0 && leaf != 50030 && leaf != 50033 && leaf != 50032;
+        }
+        static string Look(Point_ at, int wait)
+        {
+            string found = null; ManualResetEvent done = new ManualResetEvent(false); int start = Environment.TickCount;
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try
-                {
-                    IAutomation a = (IAutomation)new Automation(); IWalker w; IElement e; if (a.RawViewWalker(out w) < 0) return;
-                    // Being asked at all is what makes some programs start answering, so the first answer may be too thin.
-                    while (unchecked(Environment.TickCount - start) < wait)
-                    {
-                        string link = null, page = "";
-                        if (a.ElementFromPoint(at, out e) >= 0 && e != null)
-                            for (int i = 0; i < 60 && e != null; i++)
-                            {
-                                object t; int kind = e.Get(30003, out t) >= 0 && t is int ? (int)t : 0; if (kind == 50005 && link == null) link = Engine.Web(Text(e, 30045)); if (kind == 50030) { string d = Text(e, 30045); if (d != "") page = d; }
-                                IElement up; if (w.Parent(e, out up) < 0) break; e = up;
-                            }
-                        if (link != null) { if (Leaves(link, page)) found = link; return; }
-                        if (unchecked(Environment.TickCount - start) > 80 && WindowStream.CursorId() != Hand_) return; Thread.Sleep(40);
-                    }
-                }
+                try { string u; Spot s = new Spot(); while (!Read(at, s, out u) && unchecked(Environment.TickCount - start) < wait) Thread.Sleep(20); found = u; }
                 catch (Exception x) { Log.Write("Link: " + x.Message); }
                 finally { done.Set(); }
             });
-            return done.WaitOne(wait + 100) ? found : null;
+            return done.WaitOne(wait) ? found : null;
         }
     }
 }

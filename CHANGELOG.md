@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.5.3
+
+- **Clicks in Teams and other programs are instant again.** For a minute after you used a browser, DeskFlip held back clicks on anything that shows a hand pointer, such as chats and reactions, for up to a second and a half while it checked for a link. It now finds out while the pointer is hovering, and a click that isn't on a link goes straight through. This began in 5.3.0.
+- It no longer checks at all when the link would open in the right browser window anyway, or in windows from another PC, which that PC takes care of.
+- To turn off opening links in the browser you clicked last, set `links = no` in the settings file.
+
 ## 5.5.2
 
 - **See how far away each PC is.** The PCs page shows the time there and back, and whether Tailscale connects the two directly or through a relay, which is slower. Changes go in the log, along with whether a PC's screen is being copied the fast or the slow way.
